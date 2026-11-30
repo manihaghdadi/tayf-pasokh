@@ -21,6 +21,19 @@ jobs:
       - name: Check out the tagged commit
         uses: actions/checkout@v4
 
+      - name: Check that the tag matches the app version
+        shell: pwsh
+        run: |
+          $source = "rs_analyzer\__init__.py"
+          $match = Select-String -Path $source -Pattern '^__version__\s*=\s*"(?<v>[^"]+)"' | Select-Object -First 1
+          if (-not $match) { throw "Could not read __version__ from $source" }
+          $version = $match.Matches[0].Groups["v"].Value
+          $tag = $env:GITHUB_REF_NAME
+          Write-Host "tag=$tag app_version=$version"
+          if ($tag -ne "v$version") {
+            throw "Tag '$tag' does not match __version__ '$version' (expected tag 'v$version')"
+          }
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
