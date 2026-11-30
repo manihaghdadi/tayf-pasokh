@@ -13,6 +13,22 @@
 دانلود کنید: فایل `tayf-pasokh-2.1.0-win64.zip` را کامل استخراج کرده و `TayfPasokh.exe`
 را اجرا کنید (فایل exe باید کنار پوشهٔ `_internal` بماند).
 
+## تصاویر برنامه
+
+| داشبورد | داده و تنظیمات |
+|---|---|
+| ![داشبورد](docs/screenshots/01-dashboard.png) | ![داده و تنظیمات](docs/screenshots/02-data.png) |
+
+| کاوش سیستم | نمودار طیف پاسخ |
+|---|---|
+| ![کاوش سیستم](docs/screenshots/03-explore.png) | ![طیف پاسخ](docs/screenshots/04-charts-spectrum.png) |
+
+| جدول نتایج | راهنما و مبانی |
+|---|---|
+| ![جدول نتایج](docs/screenshots/05-results.png) | ![راهنما و مبانی](docs/screenshots/06-help.png) |
+
+> تصاویر با دادهٔ نمونهٔ مصنوعی داخل برنامه تهیه شده‌اند.
+
 ## نصب و اجرا از سورس
 
 ```bat
@@ -30,9 +46,15 @@ python main.py samples\sample_synthetic.csv
 
 ## ساخت نسخهٔ اجرایی (EXE)
 
+روی ویندوز:
+
 ```bat
 build_exe.bat
 ```
+
+همین کار به‌صورت خودکار هم انجام می‌شود: با push یک تگ (`v*`)، workflow موجود در
+`.github/workflows/release.yml` آزمون‌ها را اجرا می‌کند، exe را روی `windows-latest`
+می‌سازد و فایل zip حاصل را به ریلیز همان تگ پیوست می‌کند.
 
 ## مستندات
 
