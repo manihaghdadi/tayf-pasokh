@@ -7,6 +7,9 @@
 
 نسخه: ۲٫۱٫۰
 
+**دانلود نسخهٔ آمادهٔ اجرا (ویندوز ۶۴بیتی، بدون نیاز به پایتون):**
+[Releases — v2.1.0](https://github.com/manihaghdadi/tayf-pasokh/releases/latest)
+
 ---
 
 ## ۱. نصب و اجرا

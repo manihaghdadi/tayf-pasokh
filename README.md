@@ -7,7 +7,13 @@
 
 **نسخه:** ۲٫۱٫۰
 
-## نصب و اجرا
+## دانلود نسخهٔ آمادهٔ اجرا (بدون نیاز به پایتون)
+
+نسخهٔ ویندوز ۶۴بیتی را از صفحهٔ [Releases](https://github.com/manihaghdadi/tayf-pasokh/releases/latest)
+دانلود کنید: فایل `tayf-pasokh-2.1.0-win64.zip` را کامل استخراج کرده و `TayfPasokh.exe`
+را اجرا کنید (فایل exe باید کنار پوشهٔ `_internal` بماند).
+
+## نصب و اجرا از سورس
 
 ```bat
 python -m venv .venv
