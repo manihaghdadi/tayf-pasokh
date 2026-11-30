@@ -5,10 +5,10 @@
 رابط کاربری کاملاً فارسی و راست‌چین است و همه نمودارها و نتایج داخل خود برنامه
 نمایش داده می‌شوند.
 
-نسخه: ۲٫۱٫۰
+نسخه: ۲٫۱٫۱
 
 **دانلود نسخهٔ آمادهٔ اجرا (ویندوز ۶۴بیتی، بدون نیاز به پایتون):**
-[Releases — v2.1.0](https://github.com/manihaghdadi/tayf-pasokh/releases/latest)
+[Releases — آخرین نسخه](https://github.com/manihaghdadi/tayf-pasokh/releases/latest)
 
 ---
 
