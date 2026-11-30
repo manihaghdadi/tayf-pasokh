@@ -1,0 +1,115 @@
+"""Help page: method, definitions, limitations and validation."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QTextBrowser, QVBoxLayout, QWidget
+
+HELP_HTML = """
+<html dir="rtl"><head><style>
+body { font-family: Tahoma, "Segoe UI", sans-serif; color:#243447; font-size:13px; line-height:1.95; }
+h2 { color:#0e7490; font-size:16px; margin:22px 0 6px; border-right:4px solid #0e7490; padding-right:9px; }
+h3 { color:#12263f; font-size:14px; margin:16px 0 4px; }
+p, li { font-size:13px; }
+code { font-family: Consolas, monospace; background:#eef4f9; padding:1px 5px; border-radius:4px; }
+.note { background:#fff8e6; border:1px solid #f0d9a8; border-radius:9px; padding:10px 14px; }
+.ok { background:#eaf7ee; border:1px solid #bfe3c9; border-radius:9px; padding:10px 14px; }
+table { border-collapse:collapse; margin-top:8px; }
+td, th { border:1px solid #dfe7ef; padding:6px 12px; font-size:12.5px; }
+th { background:#f2f6fa; }
+</style></head><body>
+
+<h2>۱. روش محاسبه</h2>
+<p>برای هر دوره تناوب، پاسخ یک نوسانگر خطی یک‌درجه‌آزادی (جرم واحد) با معادله حرکت زیر
+محاسبه می‌شود:</p>
+<p><code>ü + 2ζω u̇ + ω² u = −a<sub>g</sub>(t)</code></p>
+<p>که در آن <code>ω = 2π/T</code>، <code>ζ</code> نسبت میرایی و <code>a<sub>g</sub></code>
+شتاب زمین است. انتگرال‌گیری زمانی با روش <b>Newmark-β</b> و فرض <b>شتاب متوسط</b>
+(<code>β = 0.25</code>، <code>γ = 0.5</code>) انجام می‌شود. این روش برای سیستم‌های خطی
+پایدار بی‌قید است و خطای دوره‌ای آن در گام‌های زمانی کوچک ناچیز است.</p>
+
+<h2>۲. تعریف طیف‌ها</h2>
+<table>
+<tr><th>کمیت</th><th>رابطه</th><th>واحد</th></tr>
+<tr><td>جابه‌جایی طیفی Sd</td><td>بیشینه |u(t)|</td><td>متر</td></tr>
+<tr><td>سرعت شبه‌طیفی PSV</td><td>ω · Sd</td><td>متر بر ثانیه</td></tr>
+<tr><td>شتاب شبه‌طیفی PSA</td><td>ω² · Sd</td><td>متر بر مجذور ثانیه و g</td></tr>
+</table>
+<p>PSA و PSV مقادیر <b>شبه‌طیفی</b> هستند و با بیشینه شتاب/سرعت مطلق سازه یکی نیستند.
+در جدول نتایج، دو ستون «بیشینه سرعت نسبی» و «بیشینه شتاب مطلق» مستقیماً از تاریخچه
+زمانی استخراج می‌شوند تا این تفاوت قابل بررسی باشد.</p>
+
+<h2>۳. واحدها</h2>
+<p>شتاب ورودی بر حسب <b>g</b> (شتاب گرانش استاندارد ۹٫۸۰۶۶۵ m/s²)، زمان بر حسب ثانیه،
+جابه‌جایی بر حسب متر، سرعت بر حسب متر بر ثانیه و شتاب بر حسب متر بر مجذور ثانیه.
+تبدیل واحد در هسته محاسباتی و تنها یک بار انجام می‌شود.</p>
+
+<h2>۴. شرایط اولیه و میرایی</h2>
+<p>سیستم از حالت سکون (<code>u₀ = v₀ = 0</code>) شروع می‌شود و شتاب اولیه از معادله حرکت
+محاسبه می‌گردد. میرایی به‌صورت نسبت میرایی ویسکوز وارد می‌شود؛ می‌توانید چند مقدار را
+هم‌زمان (مثلاً ۲، ۵ و ۱۰ درصد) تحلیل کنید و طیف‌ها را روی هم مقایسه کنید.</p>
+
+<h2>۵. دقت و محدوده اعتبار</h2>
+<ul>
+<li>گام زمانی باید نسبت به کوتاه‌ترین دوره تناوب به‌اندازه کافی کوچک باشد
+(به‌طور تجربی <code>dt ≤ T/10</code>). برای دوره‌های نزدیک به چند برابر dt، دامنه طیف
+به گام زمانی حساس می‌شود؛ نرم‌افزار در این حالت هشدار می‌دهد.</li>
+<li>روش Newmark با شتاب متوسط برای سیستم خطی ناپایدار نمی‌شود، اما دقت آن با بزرگ شدن
+نسبت dt/T کاهش می‌یابد.</li>
+<li>تعداد نقاط طیف مستقیماً روی زمان محاسبه اثر می‌گذارد؛ هر نقطه یک تحلیل کامل
+تاریخچه زمانی است.</li>
+</ul>
+
+<h2>۶. محدودیت‌های صریح نسخه فعلی</h2>
+<div class="note">
+<ul>
+<li>رفتار سیستم <b>خطی</b> فرض شده است؛ اثرات غیرخطی (تسلیم، سختی کاهش‌یافته) مدل نشده‌اند.</li>
+<li><b>تصحیح خط مبنا (Baseline Correction) و فیلترکردن رکورد انجام نمی‌شود.</b>
+بنابراین PGV و PGD که با ادغام ساده شتاب به‌دست می‌آیند فقط تقریبی هستند و باید با
+احتیاط استفاده شوند.</li>
+<li>طیف پاسخ برای حرکت افقی زمین و یک مؤلفه ارائه می‌شود؛ اثر هم‌زمانی مؤلفه‌ها یا
+پیچش لحاظ نشده است.</li>
+<li>داده نمونه داخل برنامه <b>مصنوعی</b> است و صرفاً برای آزمون نرم‌افزار ساخته شده؛
+رکورد واقعی زلزله نیست.</li>
+<li>این نرم‌افزار آموزشی است و جایگزین تحلیل و طراحی لرزه‌ای آیین‌نامه‌ای نمی‌شود.</li>
+</ul>
+</div>
+
+<h2>۷. اعتبارسنجی محاسبات</h2>
+<div class="ok">
+<p>هسته محاسباتی با آزمون‌های خودکار در برابر مراجع تحلیلی بررسی می‌شود:</p>
+<ul>
+<li>نوسان آزاد میرا: مقایسه پاسخ عددی با حل تحلیلی
+<code>u(t) = e<sup>−ζωt</sup>(A cos ω<sub>d</sub>t + B sin ω<sub>d</sub>t)</code>.</li>
+<li>مقایسه طیف محاسبه‌شده با یک انتگرال‌گیر مستقل (Runge–Kutta مرتبه چهارم) با گام
+بسیار کوچک.</li>
+<li>بررسی روابط <code>PSV = ωSd</code> و <code>PSA = ω²Sd</code> و حد مجانبی
+<code>PSA → PGA</code> برای دوره‌های بسیار کوتاه.</li>
+<li>بررسی کاهش دامنه طیف با افزایش میرایی.</li>
+</ul>
+<p>اجرای آزمون‌ها: <code>python -m unittest discover -s tests -v</code></p>
+</div>
+
+<h2>۸. منابع</h2>
+<ul>
+<li>Chopra, A. K., <i>Dynamics of Structures: Theory and Applications to Earthquake
+Engineering</i>.</li>
+<li>Clough, R. W. &amp; Penzien, J., <i>Dynamics of Structures</i>.</li>
+<li>Newmark, N. M. (1959), “A Method of Computation for Structural Dynamics”,
+<i>Journal of the Engineering Mechanics Division, ASCE</i>.</li>
+</ul>
+</body></html>
+"""
+
+
+class HelpPage(QWidget):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, 18, 24, 18)
+        root.setSpacing(12)
+        browser = QTextBrowser(self)
+        browser.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        browser.setOpenExternalLinks(False)
+        browser.setHtml(HELP_HTML)
+        root.addWidget(browser, 1)
