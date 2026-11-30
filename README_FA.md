@@ -210,7 +210,7 @@ spectrum_app/
 
 ## ۹. مجوز (License)
 
-Copyright © 2026 mani (manihaghdadi)
+Copyright © 2026 مانی حقدادی — Mani Haghdadi (manihaghdadi)
 
 این پروژه تحت مجوز **MIT** منتشر شده است؛ متن کامل در فایل [LICENSE](LICENSE).
 با این مجوز می‌توانید نرم‌افزار را آزادانه استفاده، تغییر و توزیع کنید، به شرط
