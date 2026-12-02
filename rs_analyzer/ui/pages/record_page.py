@@ -189,8 +189,8 @@ class RecordPage(QWidget):
             ("vel", "سرعت (انتگرال ساده)"),
             ("disp", "جابه‌جایی (انتگرال ساده)"),
         ):
+            # The tab already names the quantity, so no extra panel title here.
             panel = ChartPanel(frame, min_height=250)
-            panel.set_title_fa(title)
             self.panels[key] = panel
             self.tabs.addTab(panel, title)
         lay.addWidget(self.tabs, 1)

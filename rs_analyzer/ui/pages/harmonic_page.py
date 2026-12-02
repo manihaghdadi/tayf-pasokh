@@ -125,7 +125,7 @@ class HarmonicPage(QWidget):
         lay.addWidget(self.tabs, 1)
 
         self.table = table(["کمیت", "مقدار"], frame)
-        self.table.setMaximumHeight(140)
+        self.table.setMaximumHeight(110)
         lay.addWidget(self.table)
         return frame
 

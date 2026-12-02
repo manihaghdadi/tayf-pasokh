@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QBoxLayout,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -49,7 +48,6 @@ class StatCard(QFrame):
         value_row = QHBoxLayout()
         value_row.setContentsMargins(0, 0, 0, 0)
         value_row.setSpacing(5)
-        value_row.setDirection(QBoxLayout.Direction.RightToLeft)
         self.value_label = QLabel("—", self)
         self.value_label.setObjectName("CardValue")
         self.unit_label = QLabel(unit, self)

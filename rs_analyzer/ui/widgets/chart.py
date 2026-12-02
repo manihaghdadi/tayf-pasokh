@@ -17,7 +17,7 @@ from matplotlib.backends.backend_qtagg import (  # noqa: E402
 )
 from matplotlib.figure import Figure  # noqa: E402
 from PySide6.QtCore import QSize, Qt, Signal  # noqa: E402
-from PySide6.QtGui import QIcon  # noqa: E402
+from PySide6.QtGui import QColor, QIcon, QPainter  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QLabel,
     QSizePolicy,
@@ -33,6 +33,16 @@ TICK_COLOR = "#5b6b80"
 TITLE_COLOR = "#12263f"
 
 setup_matplotlib()
+
+
+def _tinted_icon(icon: QIcon, color: str) -> QIcon:
+    """Recolour a toolbar icon; matplotlib 3.11 ships white ones only."""
+    pixmap = icon.pixmap(24, 24)
+    painter = QPainter(pixmap)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+    painter.fillRect(pixmap.rect(), QColor(color))
+    painter.end()
+    return QIcon(pixmap)
 
 
 class ChartCanvas(FigureCanvasQTAgg):
@@ -83,6 +93,17 @@ class ChartCanvas(FigureCanvasQTAgg):
         self.ax.tick_params(colors=TICK_COLOR, labelsize=8.5, length=3)
         self.draw_idle()
 
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt override
+        super().resizeEvent(event)
+        # A figure that was first drawn at zero size loses its constrained
+        # layout, and afterwards the axis labels are clipped at the canvas
+        # edge.  Re-arm the engine whenever the widget gets a real size.
+        if event.size().width() > 0 and event.size().height() > 0:
+            try:
+                self.fig.set_layout_engine("constrained")
+            except Exception:  # pragma: no cover - older matplotlib
+                pass
+
     def set_labels(self, title: str, xlabel: str, ylabel: str) -> None:
         """Axis/title labels are Latin notation (T (s), PSA (g), ...).
 
@@ -129,7 +150,10 @@ class ChartCanvas(FigureCanvasQTAgg):
         if legend and len(self._series) > 1:
             legend_obj = self.ax.legend(
                 fontsize=8.5,
-                frameon=False,
+                frameon=True,
+                facecolor="#ffffff",
+                edgecolor="none",
+                framealpha=1.0,
                 loc="best",
                 handlelength=1.6,
             )
@@ -244,6 +268,11 @@ class ChartPanel(QWidget):
             "QToolButton{background:transparent;border:none;border-radius:5px;padding:3px;}"
             "QToolButton:hover{background:#eef4f9;}"
         )
+        # matplotlib's toolbar icons are white; tint them to the light theme or
+        # they vanish on the white card.
+        for action in self.toolbar.actions():
+            if not action.icon().isNull():
+                action.setIcon(_tinted_icon(action.icon(), "#5b6b80"))
 
         layout.addWidget(self.title_label)
         layout.addWidget(self.toolbar)

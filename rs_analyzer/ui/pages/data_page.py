@@ -77,7 +77,7 @@ class DataPage(QWidget):
 
         self.dt_edit = QLineEdit("0.01", card)
         self.damping_edit = QLineEdit("5", card)
-        self.tmin_edit = QLineEdit("0.02", card)
+        self.tmin_edit = QLineEdit("0.05", card)
         self.tmax_edit = QLineEdit("4", card)
         self.npoints_edit = QLineEdit("200", card)
         self.spacing_combo = QComboBox(card)
