@@ -15,12 +15,17 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .design_spectrum import design_spectrum_2800
+from .design_spectrum import (
+    build_2800_spectrum,
+    design_spectrum_2800,
+    load_coefficients,
+)
 from .duhamel import duhamel_response
 from .engine import G, exact_sdof_response, exact_spectrum, newmark_beta
 from .fourier import amplitude_spectrum
 from .harmonic import solve_harmonic
 from .motion import parse_acc_text, synthetic_motion
+from .nonlinear import bilinear_response
 from .piecewise_exact import piecewise_linear_response
 
 
@@ -206,6 +211,102 @@ def _design_anchors() -> Check:
     )
 
 
+def _design_2800_anchors() -> Check:
+    """The 2800 spectrum must hit its own definition points and its TL branch."""
+    coefficients = load_coefficients()
+    ss, s1, importance = 0.35, 0.15, 1.2
+    probe = build_2800_spectrum([0.2, 0.3], ss, s1, "II", importance, coefficients)
+    sds, sd1, tl = probe.sds, probe.sd1, probe.tl
+    t0, ts = 0.2 * sd1 / sds, sd1 / sds
+    spectrum = build_2800_spectrum(
+        [t0, ts, tl, 2.0 * tl], ss, s1, "II", importance, coefficients
+    )
+    expected = np.array([sds, sds, sd1 / tl, sd1 * tl / (2.0 * tl) ** 2])
+    error = float(np.max(np.abs(spectrum.sa_g - expected)))
+    return Check(
+        "نقاط لنگر طیف طرح ۲۸۰۰ (ویرایش پنجم)",
+        "Sa(T₀)=Sa(Ts)=SDS، Sa(TL)=SD1/TL، Sa(2TL)=SD1·TL/(2TL)²",
+        error,
+        0.0,
+        1e-9,
+        "g",
+        absolute=True,
+    )
+
+
+def _nonlinear_energy_balance() -> Check:
+    """Step-by-step energy of the bilinear solver must close its own budget."""
+    motion = synthetic_motion(duration=10.0, dt=0.005, seed=5)
+    response = bilinear_response(
+        motion.acc_ms2(), motion.dt, 0.8, 0.05, 0.01, 0.05
+    )
+    return Check(
+        "توازن انرژی سیستم غیرخطی",
+        "E_k + ∫f_s du + E_damping = −∫a_g du",
+        100.0 * response.energy_error,
+        0.0,
+        1.0,
+        "٪",
+        absolute=True,
+    )
+
+
+def _nonlinear_elastic_limit() -> Check:
+    """A yield displacement above the demand must reproduce the linear solution."""
+    motion = synthetic_motion(duration=10.0, dt=0.005, seed=9)
+    period = 0.7
+    nonlinear = bilinear_response(
+        motion.acc_ms2(), motion.dt, period, 0.05, 5.0, 0.0
+    )
+    linear = exact_sdof_response(motion.acc_ms2(), motion.dt, period, 0.05)
+    return Check(
+        "حد ارتجاعی حل غیرخطی",
+        "بیشینه |u| از حل دقیق خطی Nigam–Jennings",
+        nonlinear.peak_u,
+        float(np.max(np.abs(linear.u))),
+        1.0,
+        "m",
+    )
+
+
+def _hysteretic_cycle_area() -> Check:
+    """Energy per steady cycle of a bilinear oscillator against the closed form.
+
+    For a symmetric steady cycle of the bilinear model the hysteresis loop is a
+    parallelogram whose area is ``4 k u_y (1 - alpha) (u_max - u_y)``; the
+    check integrates ``∫ f_s du`` over the last cycle of a quasi-static
+    harmonic excitation (where the response is certainly periodic) and compares
+    it with that expression.
+    """
+    period, zeta, uy, alpha = 0.5, 0.05, 0.01, 0.05
+    k = (2.0 * np.pi / period) ** 2
+    te, dt, cycles = 20.0, 0.01, 6
+    t = np.arange(int(round(cycles * te / dt)) + 1) * dt
+    amplitude = k * (alpha * 4.0 * uy + (1.0 - alpha) * uy)
+    ag = amplitude * np.sin(2.0 * np.pi * t / te)
+    response = bilinear_response(ag, dt, period, zeta, uy, alpha)
+
+    start = int(round((cycles - 1) * te / dt))
+    window = slice(start, response.time.size)
+    u = response.u[window]
+    f = response.f_s[window]
+    z = response.z[window]
+    work = float(np.sum(0.5 * (f[:-1] + f[1:]) * np.diff(u)))
+    strain_end = 0.5 * alpha * k * u[-1] ** 2 + 0.5 * (1.0 - alpha) * k * z[-1] ** 2
+    strain_start = 0.5 * alpha * k * u[0] ** 2 + 0.5 * (1.0 - alpha) * k * z[0] ** 2
+    hysteretic = work - (strain_end - strain_start)
+    u_peak = float(np.max(np.abs(u)))
+    expected = 4.0 * k * uy * (1.0 - alpha) * (u_peak - uy)
+    return Check(
+        "انرژی هیسترزیس در یک چرخهٔ پایدار",
+        "A = ۴·k·uy·(۱−α)·(u_max − uy) برای چرخهٔ متقارن دوخطی",
+        hysteretic,
+        expected,
+        2.0,
+        "J/kg",
+    )
+
+
 def _parser_arabic_digits() -> Check:
     """Persian digits and separators must give the same record as Latin text."""
     latin = "0.05\n-0.12\n0.33"
@@ -231,6 +332,10 @@ CHECKS = (
     _parseval,
     _duhamel_crosscheck,
     _design_anchors,
+    _design_2800_anchors,
+    _nonlinear_energy_balance,
+    _nonlinear_elastic_limit,
+    _hysteretic_cycle_area,
     _parser_arabic_digits,
 )
 

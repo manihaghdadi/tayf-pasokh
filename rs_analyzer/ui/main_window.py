@@ -48,6 +48,7 @@ from .pages import (
     FourierPage,
     HarmonicPage,
     HelpPage,
+    NonlinearPage,
     RecordPage,
     ResultsPage,
     TimeHistoryPage,
@@ -63,6 +64,7 @@ NAV_ITEMS = [
     ("timehistory", "پاسخ زمانی زلزله"),
     ("fourier", "طیف فوریه و سه‌گانه"),
     ("design", "طیف طرح و چند رکورد"),
+    ("nonlinear", "تحلیل غیرخطی"),
     ("explore", "کاوش سیستم"),
     ("charts", "نمودارها"),
     ("results", "جدول نتایج"),
@@ -76,7 +78,8 @@ PAGE_RUN_LABEL = {
     "duhamel": ("محاسبه دوهامل", "انتگرال دوهامل و مقایسه با حل دقیق"),
     "timehistory": ("محاسبه پاسخ", "پاسخ زمانی برای دوره و میرایی همین صفحه"),
     "fourier": ("محاسبه طیف", "طیف فوریه و نمودار سه‌گانه"),
-    "design": ("طیف طرح", "طیف طرح، یا میانگین رکوردها در تب «چند رکورد و خاک»"),
+    "design": ("طیف طرح", "طیف طرح، یا محاسبهٔ تب فعال (چند رکورد / ترکیب مؤلفه‌ها)"),
+    "nonlinear": ("محاسبهٔ طیف غیرخطی", "تقاضای شکل‌پذیری نوسانگر دوخطی"),
 }
 
 SPECTRUM_RUN_LABEL = "اجرای تحلیل"
@@ -90,7 +93,11 @@ PAGE_META = {
     "duhamel": ("دوهامل و پله‌به‌پله", "انتگرال دوهامل با انتگرال‌گیری عددی و مقایسه با حل دقیق"),
     "timehistory": ("پاسخ زمانی زلزله", "پاسخ u، v و a برای دوره و میرایی انتخابی روی رکورد"),
     "fourier": ("طیف فوریه و سه‌گانه", "فرکانس غالب، هارمونیک‌ها و نمودار D–V–A"),
-    "design": ("طیف طرح و چند رکورد", "طیف سه‌شاخه آیین‌نامه و میانگین رکوردها به تفکیک خاک"),
+    "design": (
+        "طیف طرح و چند رکورد",
+        "طیف استاندارد ۲۸۰۰، آماره‌های چند رکورد و ترکیب مؤلفه‌ها",
+    ),
+    "nonlinear": ("تحلیل غیرخطی", "طیف تقاضای شکل‌پذیری نوسانگر دوخطی با نیومارک و نیوتن"),
     "explore": (
         "کاوش سیستم",
         "یک نوسانگر را انتخاب کنید، پاسخ زمانی‌اش را ببینید و روی طیف کلیک کنید",
@@ -159,6 +166,7 @@ class MainWindow(QMainWindow):
             "timehistory": self.time_history.compute,
             "fourier": self.fourier.compute,
             "design": self._run_design,
+            "nonlinear": self.nonlinear.compute,
         }
         self._build_menus()
         self._connect()
@@ -326,6 +334,7 @@ class MainWindow(QMainWindow):
         self.time_history = TimeHistoryPage(self)
         self.fourier = FourierPage(self)
         self.design = DesignPage(self)
+        self.nonlinear = NonlinearPage(self)
         self.explore = ExplorePage(self)
         self.charts = ChartsPage(self)
         self.results = ResultsPage(self, image_provider=self.charts.chart_images)
@@ -339,6 +348,7 @@ class MainWindow(QMainWindow):
             "timehistory": self.time_history,
             "fourier": self.fourier,
             "design": self.design,
+            "nonlinear": self.nonlinear,
             "explore": self.explore,
             "charts": self.charts,
             "results": self.results,
@@ -382,9 +392,12 @@ class MainWindow(QMainWindow):
         act_xlsx.triggered.connect(lambda: self._export("excel"))
         act_report = QAction("گزارش نهایی (HTML)…", self)
         act_report.triggered.connect(lambda: self._export("report"))
+        act_pdf = QAction("گزارش نهایی (PDF)…", self)
+        act_pdf.triggered.connect(lambda: self._export("pdf"))
         file_menu.addAction(act_csv)
         file_menu.addAction(act_xlsx)
         file_menu.addAction(act_report)
+        file_menu.addAction(act_pdf)
         file_menu.addSeparator()
         act_quit = QAction("خروج", self)
         act_quit.setShortcut(QKeySequence("Ctrl+Q"))
@@ -436,6 +449,8 @@ class MainWindow(QMainWindow):
         self.time_history.status_message.connect(self._on_status)
         self.fourier.status_message.connect(self._on_status)
         self.design.status_message.connect(self._on_status)
+        self.nonlinear.status_message.connect(self._on_status)
+        self.data_page.motion_changed.connect(self.nonlinear.set_motion)
         self.record.motion_changed.connect(self.data_page.load_motion)
         self.record.motion_changed.connect(self.navigate_to_data)
         self.design.tabs.currentChanged.connect(self._on_design_tab_changed)
@@ -477,10 +492,7 @@ class MainWindow(QMainWindow):
     # analysis
     # ------------------------------------------------------------------
     def _run_design(self) -> None:
-        if self.design.tabs.currentIndex() == 1:
-            self.design.compute_multi()
-        else:
-            self.design.compute_design()
+        self.design.run_current()
 
     def _page_action(self) -> Callable[[], None] | None:
         """The calculation the header button runs on the current page.
@@ -495,8 +507,12 @@ class MainWindow(QMainWindow):
         """Name the header action after what it will actually compute."""
         if self.current_key in self._run_actions:
             label, tooltip = PAGE_RUN_LABEL[self.current_key]
-            if self.current_key == "design" and self.design.tabs.currentIndex() == 1:
-                label = "میانگین رکوردها"
+            if self.current_key == "design":
+                label = {
+                    0: "طیف طرح",
+                    1: "میانگین رکوردها",
+                    2: "ترکیب مؤلفه‌ها",
+                }.get(self.design.tabs.currentIndex(), label)
         else:
             label, tooltip = SPECTRUM_RUN_LABEL, SPECTRUM_RUN_HINT
         self._run_label = label
@@ -552,6 +568,7 @@ class MainWindow(QMainWindow):
         self.time_history.set_result(result)
         self.fourier.set_result(result)
         self.design.set_result(result)
+        self.nonlinear.set_result(result)
         self._set_busy(False)
         self.navigate("charts")
         self._set_chip("تحلیل انجام شد")
@@ -610,6 +627,8 @@ class MainWindow(QMainWindow):
             self.results.export_csv()
         elif kind == "excel":
             self.results.export_excel()
+        elif kind == "pdf":
+            self.results.export_pdf()
         else:
             self.results.export_report()
 

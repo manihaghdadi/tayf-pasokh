@@ -3,12 +3,15 @@
 Windows desktop application for linear response analysis of single-degree-of-freedom
 (SDOF) systems: response spectra from the **exact Nigam–Jennings solution** of a
 piecewise-linear ground motion, plus harmonic loading, Duhamel integral, piecewise-exact
-loading, Fourier and tripartite spectra and design/multi-record spectra. The Newmark-β
-integrator is kept as an independent reference and for the system explorer.
+loading, Fourier and tripartite spectra, the **Standard 2800 (5th edition) design
+spectrum**, multi-record statistics, SRSS / 100-30 component combination and a
+**bilinear nonlinear SDOF** analysis. The Newmark-β integrator is kept as an
+independent reference and for the system explorer. Reports are exported to CSV,
+Excel, HTML and **PDF**, and the same engine runs from a **command line** for batch work.
 The user interface is Persian and right-to-left; every plot and result is displayed
 inside the application itself.
 
-**Version:** 2.3.0
+**Version:** 2.4.0
 
 [English](README.md) | [فارسی](README_FA.md)
 

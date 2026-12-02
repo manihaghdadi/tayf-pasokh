@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from rs_analyzer.core.engine import AnalysisSettings, run_analysis  # noqa: E402
 from rs_analyzer.core.motion import synthetic_motion  # noqa: E402
+from rs_analyzer.core.validation import CHECKS  # noqa: E402
 from rs_analyzer.ui.main_window import (  # noqa: E402
     NAV_ITEMS,
     PAGE_META,
@@ -167,10 +168,11 @@ class PageTests(unittest.TestCase):
         page = self.window.help
         self.window.navigate("help")
         results = page.run_checks()
-        self.assertEqual(len(results), 9)
+        expected = len(CHECKS)
+        self.assertEqual(len(results), expected)
         self.assertTrue(all(check.passed for check in results))
-        self.assertEqual(page.results_table.rowCount(), 9)
-        self.assertIn("9 از 9", page.summary.text())
+        self.assertEqual(page.results_table.rowCount(), expected)
+        self.assertIn(f"{expected} از {expected}", page.summary.text())
 
 
 if __name__ == "__main__":

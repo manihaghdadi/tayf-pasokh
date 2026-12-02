@@ -33,6 +33,7 @@ from ...core.export import (
     export_excel,
     export_report_html,
 )
+from ..export_pdf import export_report_pdf
 from ..theme import PALETTE
 from ..widgets.cards import StatCard
 
@@ -127,12 +128,15 @@ class ResultsPage(QWidget):
         self.excel_btn.setObjectName("Secondary")
         self.report_btn = QPushButton("گزارش HTML", self)
         self.report_btn.setObjectName("Secondary")
-        for btn in (self.csv_btn, self.excel_btn, self.report_btn):
+        self.pdf_btn = QPushButton("گزارش PDF", self)
+        self.pdf_btn.setObjectName("Primary")
+        for btn in (self.csv_btn, self.excel_btn, self.report_btn, self.pdf_btn):
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setEnabled(False)
         self.csv_btn.clicked.connect(self.export_csv)
         self.excel_btn.clicked.connect(self.export_excel)
         self.report_btn.clicked.connect(self.export_report)
+        self.pdf_btn.clicked.connect(self.export_pdf)
 
         toolbar.addWidget(self.search_edit)
         toolbar.addWidget(self.damping_combo)
@@ -140,6 +144,7 @@ class ResultsPage(QWidget):
         toolbar.addWidget(self.csv_btn)
         toolbar.addWidget(self.excel_btn)
         toolbar.addWidget(self.report_btn)
+        toolbar.addWidget(self.pdf_btn)
         root.addLayout(toolbar)
 
         table_card = QFrame(self)
@@ -184,7 +189,7 @@ class ResultsPage(QWidget):
         self._fill_model(result)
         self._update_cards(result)
         self._update_damping_combo(result)
-        for btn in (self.csv_btn, self.excel_btn, self.report_btn):
+        for btn in (self.csv_btn, self.excel_btn, self.report_btn, self.pdf_btn):
             btn.setEnabled(True)
         self._update_footer()
 
@@ -193,7 +198,7 @@ class ResultsPage(QWidget):
         self.model.removeRows(0, self.model.rowCount())
         for card in self.cards.values():
             card.set_value("—")
-        for btn in (self.csv_btn, self.excel_btn, self.report_btn):
+        for btn in (self.csv_btn, self.excel_btn, self.report_btn, self.pdf_btn):
             btn.setEnabled(False)
         self.footer.setText("پس از اجرای تحلیل، نتایج در این جدول نمایش داده می‌شود.")
 
@@ -293,6 +298,25 @@ class ResultsPage(QWidget):
             QMessageBox.critical(self, "خطا در ذخیره", str(exc))
             return
         self.status_message.emit(f"خروجی Excel ذخیره شد: {path}")
+
+    def export_pdf(self) -> None:
+        if self._result is None:
+            QMessageBox.information(self, "گزارش PDF", "ابتدا تحلیل را اجرا کنید.")
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "ذخیره گزارش PDF", self._default_path(".pdf"), "PDF (*.pdf)"
+        )
+        if not path:
+            return
+        if not path.lower().endswith(".pdf"):
+            path += ".pdf"
+        images = self._image_provider() if self._image_provider else {}
+        try:
+            export_report_pdf(self._result, path, images)
+        except Exception as exc:
+            QMessageBox.critical(self, "خطا در ذخیره", str(exc))
+            return
+        self.status_message.emit(f"گزارش PDF ذخیره شد: {path}")
 
     def export_report(self) -> None:
         if self._result is None:

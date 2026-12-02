@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from rs_analyzer.core.engine import G, exact_spectrum  # noqa: E402
 from rs_analyzer.core.motion import read_csv_motion  # noqa: E402
-from rs_analyzer.core.validation import run_validation, summarize  # noqa: E402
+from rs_analyzer.core.validation import CHECKS, run_validation, summarize  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 RECORD = ROOT / "samples" / "el_centro_1940_ns.csv"
@@ -21,10 +21,10 @@ RECORD = ROOT / "samples" / "el_centro_1940_ns.csv"
 class ValidationSuiteTest(unittest.TestCase):
     def test_every_check_passes(self) -> None:
         results = run_validation()
-        self.assertEqual(len(results), 9)
+        self.assertEqual(len(results), len(CHECKS))
         failed = [f"{c.name}: {c.error_pct:.3g}" for c in results if not c.passed]
         self.assertEqual(failed, [])
-        self.assertEqual(summarize(results), (9, 9))
+        self.assertEqual(summarize(results), (len(CHECKS), len(CHECKS)))
 
     def test_checks_use_an_independent_reference(self) -> None:
         results = run_validation()

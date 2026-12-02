@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT))
 from rs_analyzer.core.engine import AnalysisSettings, run_analysis  # noqa: E402
 from rs_analyzer.core.fourier import amplitude_spectrum  # noqa: E402
 from rs_analyzer.core.motion import read_csv_motion  # noqa: E402
-from rs_analyzer.core.validation import run_validation  # noqa: E402
+from rs_analyzer.core.validation import CHECKS, run_validation  # noqa: E402
 
 RECORD = ROOT / "samples" / "el_centro_1940_ns.csv"
 
@@ -60,7 +60,7 @@ def main() -> int:
         ("طیف، ۳ میرایی، ۵۰۰ نقطه، نیگام–جنینگز", spectrum((2.0, 5.0, 10.0), "exact", 500)),
         ("طیف، ۳ میرایی، ۲۰۰ نقطه، نیومارک β", spectrum((2.0, 5.0, 10.0), "newmark", 200)),
         ("طیف دامنهٔ فوریه (FFT)", lambda: amplitude_spectrum(motion.acc_g, motion.dt)),
-        ("مجموعهٔ اعتبارسنجی (۹ سنجه)", run_validation),
+        ("مجموعهٔ اعتبارسنجی (%d سنجه)" % len(CHECKS), run_validation),
     ]
 
     rows = []
