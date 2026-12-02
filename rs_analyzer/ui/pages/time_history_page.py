@@ -3,19 +3,17 @@
 from __future__ import annotations
 
 import numpy as np
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
-    QLabel,
     QMessageBox,
     QPushButton,
     QTabWidget,
-    QVBoxLayout,
     QWidget,
 )
 
-from ...core.engine import AnalysisResult, exact_sdof_response
+from ...core.engine import G, AnalysisResult, exact_sdof_response
 from ..theme import PALETTE
 from ..widgets.cards import StatCard
 from ..widgets.chart import ChartPanel
@@ -39,7 +37,7 @@ class TimeHistoryPage(QWidget):
     def _build_controls(self) -> QWidget:
         frame = card(self)
         frame.setFixedWidth(330)
-        lay = card_body(frame, "دوره و میرایی نوسانگر")
+        lay = card_body(frame, "دوره و میرایی نوسانگر", scroll=True)
         grid = QGridLayout()
         grid.setHorizontalSpacing(8)
         grid.setVerticalSpacing(8)
@@ -69,10 +67,10 @@ class TimeHistoryPage(QWidget):
 
         cards = QHBoxLayout()
         self.cards = {
-            "sd": StatCard("Sd = max|u| (m)", color=PALETTE["accent"]),
+            "sd": StatCard("Sd (m)", color=PALETTE["accent"]),
             "psv": StatCard("PSV (m/s)", color=PALETTE["navy_soft"]),
             "psa": StatCard("PSA (g)", color=PALETTE["success"]),
-            "time": StatCard("زمان بیشینه (s)", color=PALETTE["warning"]),
+            "time": StatCard("زمان (s)", color=PALETTE["warning"]),
         }
         for widget in self.cards.values():
             cards.addWidget(widget)
@@ -94,7 +92,7 @@ class TimeHistoryPage(QWidget):
         lay.addWidget(self.tabs, 1)
 
         self.table = table(["کمیت", "مقدار"], frame)
-        self.table.setMaximumHeight(140)
+        self.table.setMaximumHeight(110)
         lay.addWidget(self.table)
         return frame
 
@@ -131,7 +129,7 @@ class TimeHistoryPage(QWidget):
         w = 2.0 * np.pi / period
         sd = float(np.max(np.abs(response.u)))
         psv = w * sd
-        psa_g = w * w * sd / 9.80665
+        psa_g = w * w * sd / G
         i_peak = int(np.argmax(np.abs(response.u)))
         self.cards["sd"].set_value(f"{sd:.5g}")
         self.cards["psv"].set_value(f"{psv:.5g}")
@@ -149,7 +147,7 @@ class TimeHistoryPage(QWidget):
                 ("PSV = ωSd (m/s)", psv),
                 ("PSA = ω²Sd (g)", psa_g),
                 ("|v| بیشینه (m/s)", float(np.max(np.abs(response.v)))),
-                ("|a_abs| بیشینه (g)", float(np.max(np.abs(response.a_abs))) / 9.80665),
+                ("|a_abs| بیشینه (g)", float(np.max(np.abs(response.a_abs))) / G),
                 ("زمان بیشینه جابه‌جایی (s)", float(response.time[i_peak])),
             ],
         )

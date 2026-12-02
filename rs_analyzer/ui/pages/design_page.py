@@ -8,7 +8,6 @@ import numpy as np
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QComboBox,
     QFileDialog,
     QGridLayout,
     QHBoxLayout,
@@ -65,7 +64,7 @@ class DesignPage(QWidget):
 
         controls = card(page)
         controls.setFixedWidth(320)
-        body = card_body(controls, "پارامترهای طیف طرح")
+        body = card_body(controls, "پارامترهای طیف طرح", scroll=True)
         grid = QGridLayout()
         grid.setHorizontalSpacing(8)
         grid.setVerticalSpacing(8)
@@ -158,7 +157,7 @@ class DesignPage(QWidget):
         lay.addWidget(self.record_table)
 
         self.multi_panel = ChartPanel(page, min_height=280)
-        self.multi_panel.set_title_fa("طیف‌های نرمال‌شده و میانگین گروه")
+        self._show_empty_multi()
         lay.addWidget(self.multi_panel, 1)
         self.multi_note = hint(
             "هر رکورد به PGA خودش نرمال می‌شود (Sa/PGA). گروه خاک را در جدول "
@@ -194,7 +193,7 @@ class DesignPage(QWidget):
         canvas.clear_axes()
         canvas.set_labels("Design spectrum", "Period T (s)", "Sa (g)")
         canvas.add_series(
-            design.periods, design.sa_g, label="طیف طرح", color=PALETTE["danger"],
+            design.periods, design.sa_g, label="design spectrum", color=PALETTE["danger"],
             linewidth=2.0,
         )
         if self._result is not None and self._result.spectra:
@@ -202,7 +201,7 @@ class DesignPage(QWidget):
                 canvas.add_series(
                     spectrum.periods,
                     spectrum.psa_g,
-                    label=f"رکورد ζ={spectrum.damping_percent:g}%",
+                    label=f"record ζ={spectrum.damping_percent:g}%",
                     color=PALETTE["chart_series"][index],
                     linewidth=1.2,
                 )
@@ -257,7 +256,14 @@ class DesignPage(QWidget):
     def clear_records(self) -> None:
         self._records.clear()
         self._refresh_record_table()
-        self.multi_panel.canvas.empty_message("فهرست رکوردها خالی است.")
+        self._show_empty_multi()
+
+    def _show_empty_multi(self) -> None:
+        """Empty state as a Qt title: matplotlib cannot shape Persian text."""
+        self.multi_panel.set_title_fa(
+            "طیف‌های نرمال‌شده و میانگین گروه — هنوز رکوردی برای مقایسه افزوده نشده است"
+        )
+        self.multi_panel.canvas.empty_message("")
 
     def _refresh_record_table(self) -> None:
         self.record_table.setRowCount(len(self._records))
@@ -300,6 +306,7 @@ class DesignPage(QWidget):
             return
 
         groups = group_by_soil(normalised)
+        self.multi_panel.set_title_fa("طیف‌های نرمال‌شده و میانگین گروه")
         canvas = self.multi_panel.canvas
         canvas.clear_axes()
         canvas.set_labels("Sa/PGA", "Period T (s)", "Sa / PGA")

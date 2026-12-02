@@ -3,17 +3,15 @@
 from __future__ import annotations
 
 import numpy as np
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QGridLayout,
     QHBoxLayout,
-    QLabel,
     QMessageBox,
     QPushButton,
     QTabWidget,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -42,7 +40,7 @@ class FourierPage(QWidget):
     def _build_controls(self) -> QWidget:
         frame = card(self)
         frame.setFixedWidth(300)
-        lay = card_body(frame, "پردازش طیف فوریه")
+        lay = card_body(frame, "پردازش طیف فوریه", scroll=True)
         grid = QGridLayout()
         grid.setHorizontalSpacing(8)
         grid.setVerticalSpacing(8)
@@ -86,16 +84,16 @@ class FourierPage(QWidget):
         lay.addLayout(cards)
 
         self.tabs = QTabWidget(frame)
-        self.fourier_panel = ChartPanel(frame, min_height=280)
+        self.fourier_panel = ChartPanel(frame, min_height=240)
         self.fourier_panel.set_title_fa("طیف دامنهٔ فوریه")
-        self.tri_panel = ChartPanel(frame, min_height=280)
+        self.tri_panel = ChartPanel(frame, min_height=240)
         self.tri_panel.set_title_fa("نمودار سه‌گانه D–V–A (محورهای لگاریتمی)")
         self.tabs.addTab(self.fourier_panel, "طیف فوریه")
         self.tabs.addTab(self.tri_panel, "سه‌گانه")
         lay.addWidget(self.tabs, 1)
 
         self.table = table(["کمیت", "مقدار"], frame)
-        self.table.setMaximumHeight(150)
+        self.table.setMaximumHeight(120)
         lay.addWidget(self.table)
         return frame
 

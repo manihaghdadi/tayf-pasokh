@@ -17,6 +17,8 @@ from typing import Sequence
 
 import numpy as np
 
+from .engine import _exact_matrices
+
 
 @dataclass
 class PiecewiseResult:
@@ -29,36 +31,13 @@ class PiecewiseResult:
 
 
 def _coefficients(dt: float, w: float, zeta: float) -> tuple[float, ...]:
-    """A and B coefficients for one interval (see :mod:`...core.engine`)."""
-    a = zeta * w
-    b = w * math.sqrt(max(1.0 - zeta * zeta, 0.0))
-    angle = b * dt
-    eb = math.exp(-a * dt)
-    cos_a = math.cos(angle)
-    sin_a = math.sin(angle)
-    if abs(angle) < 1e-7:
-        sin_over_b = dt
-        a_over_b_sin = a * dt
-        w2_over_b_sin = w * w * dt
-    else:
-        sin_over_b = sin_a / b
-        a_over_b_sin = a / b * sin_a
-        w2_over_b_sin = w * w / b * sin_a
+    """A and B coefficients for one interval.
 
-    a11 = eb * (cos_a + a_over_b_sin)
-    a12 = eb * sin_over_b
-    a21 = -eb * w2_over_b_sin
-    a22 = eb * (cos_a - a_over_b_sin)
-
-    c2 = 1.0 / (w * w)
-    c3 = -2.0 * zeta / (w * w * w)
-    term_u = ((1.0 - a11) * c3 - a12 * c2) / dt
-    b11 = -a11 * c2 - term_u
-    b12 = c2 + term_u
-    term_v = (c2 - a21 * c3 - a22 * c2) / dt
-    b21 = -a21 * c2 - term_v
-    b22 = term_v
-    return a11, a12, a21, a22, b11, b12, b21, b22
+    The recurrence is shared with the ground-motion solver; this wrapper only
+    turns its vectorised result into plain floats for the scalar loop below.
+    """
+    values = _exact_matrices(dt, np.asarray(w), np.asarray(zeta))
+    return tuple(float(value) for value in values)
 
 
 def piecewise_linear_response(

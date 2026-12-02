@@ -5,21 +5,18 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QGridLayout,
     QHBoxLayout,
-    QLabel,
     QMessageBox,
     QPushButton,
     QTabWidget,
-    QVBoxLayout,
     QWidget,
 )
 
 from ...core.harmonic import (
-    dynamic_factor,
     frequency_response_table,
     resonance_peak,
     solve_base_excitation,
@@ -48,7 +45,7 @@ class HarmonicPage(QWidget):
     def _build_controls(self) -> QWidget:
         frame = card(self)
         frame.setFixedWidth(340)
-        lay = card_body(frame, "پارامترهای سیستم و بار")
+        lay = card_body(frame, "پارامترهای سیستم و بار", scroll=True)
 
         grid = QGridLayout()
         grid.setHorizontalSpacing(8)
@@ -103,9 +100,9 @@ class HarmonicPage(QWidget):
 
         cards = QHBoxLayout()
         cards.setSpacing(10)
+        # ω and β are listed in the table below; four headline values keep the
+        # row readable in a narrow window.
         self.cards = {
-            "omega": StatCard("ω (rad/s)", color=PALETTE["accent"]),
-            "beta": StatCard("β = Ω/ω", color=PALETTE["navy_soft"]),
             "rd": StatCard("R_D", color=PALETTE["success"]),
             "rho": StatCard("ρ (m)", color=PALETTE["warning"]),
             "theta": StatCard("θ (deg)", color=PALETTE["navy"]),
@@ -116,11 +113,11 @@ class HarmonicPage(QWidget):
         lay.addLayout(cards)
 
         self.tabs = QTabWidget(frame)
-        self.time_panel = ChartPanel(frame, min_height=250)
+        self.time_panel = ChartPanel(frame, min_height=240)
         self.time_panel.set_title_fa("پاسخ زمانی: گذرا، ماندگار و کل")
-        self.rd_panel = ChartPanel(frame, min_height=250)
+        self.rd_panel = ChartPanel(frame, min_height=240)
         self.rd_panel.set_title_fa("ضریب بزرگ‌نمایی برحسب β")
-        self.theta_panel = ChartPanel(frame, min_height=250)
+        self.theta_panel = ChartPanel(frame, min_height=240)
         self.theta_panel.set_title_fa("زاویه فاز برحسب β")
         self.tabs.addTab(self.time_panel, "پاسخ زمانی")
         self.tabs.addTab(self.rd_panel, "بزرگ‌نمایی")
@@ -128,7 +125,7 @@ class HarmonicPage(QWidget):
         lay.addWidget(self.tabs, 1)
 
         self.table = table(["کمیت", "مقدار"], frame)
-        self.table.setMaximumHeight(170)
+        self.table.setMaximumHeight(140)
         lay.addWidget(self.table)
         return frame
 
@@ -172,8 +169,6 @@ class HarmonicPage(QWidget):
             return
 
         self._result = result
-        self.cards["omega"].set_value(f"{result.omega:.3f}")
-        self.cards["beta"].set_value(f"{result.beta:.4f}")
         self.cards["rd"].set_value(f"{result.dynamic_factor:.4g}")
         self.cards["rho"].set_value(f"{result.amplitude:.4g}")
         self.cards["theta"].set_value(f"{result.phase_deg:.2f}")
@@ -190,14 +185,14 @@ class HarmonicPage(QWidget):
         canvas.clear_axes()
         canvas.set_labels("u(t) — total / steady / transient", "Time (s)", "u (m)")
         canvas.add_series(
-            result.time, result.u_total, label="کل", color=PALETTE["accent"], linewidth=1.7
+            result.time, result.u_total, label="total", color=PALETTE["accent"], linewidth=1.7
         )
         canvas.add_series(
-            result.time, result.u_steady, label="ماندگار", color=PALETTE["warning"],
+            result.time, result.u_steady, label="steady", color=PALETTE["warning"],
             linewidth=1.1, linestyle="--",
         )
         canvas.add_series(
-            result.time, result.u_transient, label="گذرا", color=PALETTE["navy_soft"],
+            result.time, result.u_transient, label="transient", color=PALETTE["navy_soft"],
             linewidth=1.0, linestyle=":",
         )
         canvas.finalize(legend=True)
@@ -239,4 +234,4 @@ class HarmonicPage(QWidget):
             ("β قله", beta_peak),
             ("R_D بیشینه", rd_max),
         ]
-        fill_table(self.table, [(name, value) for name, value in rows])
+        fill_table(self.table, rows)

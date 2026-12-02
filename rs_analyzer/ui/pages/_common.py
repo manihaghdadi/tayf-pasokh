@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QLabel,
     QLineEdit,
+    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -27,12 +28,39 @@ def card(parent: QWidget | None = None) -> QFrame:
     return frame
 
 
-def card_body(frame: QFrame, title: str | None = None, spacing: int = 9) -> QVBoxLayout:
-    lay = QVBoxLayout(frame)
+def card_body(
+    frame: QFrame,
+    title: str | None = None,
+    spacing: int = 9,
+    scroll: bool = False,
+) -> QVBoxLayout:
+    """Add a body layout to ``frame``.
+
+    ``scroll=True`` puts the body in a vertical scroll area so a dense
+    control panel stays usable when the window is shorter than its
+    content.
+    """
+    if scroll:
+        outer = QVBoxLayout(frame)
+        outer.setContentsMargins(0, 0, 0, 0)
+        area = QScrollArea(frame)
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.Shape.NoFrame)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        area.setStyleSheet("QScrollArea{background:transparent;border:none;}")
+        area.viewport().setAutoFillBackground(False)
+        host = QWidget()
+        host.setStyleSheet("background:transparent;")
+        lay = QVBoxLayout(host)
+        area.setWidget(host)
+        outer.addWidget(area)
+    else:
+        host = frame
+        lay = QVBoxLayout(frame)
     lay.setContentsMargins(16, 14, 16, 14)
     lay.setSpacing(spacing)
     if title:
-        label = QLabel(title, frame)
+        label = QLabel(title, host)
         label.setObjectName("SectionTitle")
         lay.addWidget(label)
     return lay
@@ -52,6 +80,7 @@ def field(
         widget.setToolTip(tip)
     grid.addWidget(text, row, 0)
     grid.addWidget(widget, row, 1)
+    grid.setColumnStretch(1, 1)
 
 
 def num_edit(text: str, parent: QWidget | None = None, width: int = 110) -> QLineEdit:

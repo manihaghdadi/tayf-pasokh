@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, QThread, Signal
+from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import (
     QAction,
     QColor,
@@ -130,7 +130,7 @@ class MainWindow(QMainWindow):
         self.worker: AnalysisWorker | None = None
 
         self.setWindowTitle("طیف‌پاسخ — تحلیل طیف پاسخ زلزله")
-        self.setMinimumSize(1080, 700)
+        self.setMinimumSize(1180, 700)
         self.resize(1260, 800)
         self.setWindowIcon(self._build_icon())
 

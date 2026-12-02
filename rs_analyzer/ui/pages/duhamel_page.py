@@ -14,12 +14,10 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QGridLayout,
     QHBoxLayout,
-    QLabel,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QTabWidget,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -53,7 +51,7 @@ class DuhamelPage(QWidget):
     def _build_controls(self) -> QWidget:
         frame = card(self)
         frame.setFixedWidth(350)
-        lay = card_body(frame, "سیستم و تاریخچهٔ بار")
+        lay = card_body(frame, "سیستم و تاریخچهٔ بار", scroll=True)
 
         grid = QGridLayout()
         grid.setHorizontalSpacing(8)
@@ -103,6 +101,11 @@ class DuhamelPage(QWidget):
         example_btn.setObjectName("Ghost")
         example_btn.clicked.connect(self.load_example)
         lay.addWidget(example_btn)
+
+        export_btn = QPushButton("ذخیرهٔ جدول (CSV)", frame)
+        export_btn.setObjectName("Secondary")
+        export_btn.clicked.connect(self.export_csv)
+        lay.addWidget(export_btn)
         lay.addStretch(1)
         lay.addWidget(
             hint(
@@ -119,10 +122,10 @@ class DuhamelPage(QWidget):
 
         cards = QHBoxLayout()
         self.cards = {
-            "peak": StatCard("بیشینه u دوهامل (m)", color=PALETTE["accent"]),
-            "exact": StatCard("بیشینه u دقیق (m)", color=PALETTE["success"]),
-            "error": StatCard("اختلاف نسبی", color=PALETTE["warning"]),
-            "time": StatCard("زمان بیشینه (s)", color=PALETTE["navy_soft"]),
+            "peak": StatCard("u دوهامل (m)", color=PALETTE["accent"]),
+            "exact": StatCard("u دقیق (m)", color=PALETTE["success"]),
+            "error": StatCard("اختلاف (%)", color=PALETTE["warning"]),
+            "time": StatCard("زمان (s)", color=PALETTE["navy_soft"]),
         }
         for widget in self.cards.values():
             cards.addWidget(widget)
@@ -141,12 +144,8 @@ class DuhamelPage(QWidget):
             ["t (s)", "p (N)", "sin(ω_D t)", "cos(ω_D t)", "p·sin", "p·cos", "A", "B", "u (m)"],
             frame,
         )
-        self.table.setMaximumHeight(210)
+        self.table.setMaximumHeight(125)
         lay.addWidget(self.table)
-        export_btn = QPushButton("ذخیرهٔ جدول (CSV)", frame)
-        export_btn.setObjectName("Secondary")
-        export_btn.clicked.connect(self.export_csv)
-        lay.addWidget(export_btn, 0, Qt.AlignmentFlag.AlignLeft)
         return frame
 
     # ------------------------------------------------------------------
@@ -234,16 +233,19 @@ class DuhamelPage(QWidget):
         peak_duh = duh.peak_u
         peak_exact = exact.peak_u
         error = float(np.max(np.abs(duh.u - exact_uniform)))
+        # Relative difference against the exact peak: easier to read than metres.
+        error_percent = 100.0 * error / peak_exact if peak_exact > 0 else float("inf")
 
-        self.cards["peak"].set_value(f"{peak_duh:.5g}")
-        self.cards["exact"].set_value(f"{peak_exact:.5g}")
-        self.cards["error"].set_value(f"{error:.3g}")
+        self.cards["peak"].set_value(f"{peak_duh:.4g}")
+        self.cards["exact"].set_value(f"{peak_exact:.4g}")
+        self.cards["error"].set_value(f"{error_percent:.3g}")
         self.cards["time"].set_value(f"{uniform_t[int(np.argmax(np.abs(duh.u)))]:.3f}")
 
         self._draw(duh, exact, exact_uniform)
         self._fill_table(duh, uniform_p, exact_uniform)
         self.status_message.emit(
-            f"دوهامل ({method}): بیشینه {peak_duh:.5g} m | حل دقیق: {peak_exact:.5g} m"
+            f"دوهامل ({method}): بیشینه {peak_duh:.4g} m | حل دقیق: {peak_exact:.4g} m "
+            f"| اختلاف {error_percent:.2f}٪"
         )
 
     def _draw(self, duh, exact, exact_uniform) -> None:  # noqa: ANN001
@@ -251,11 +253,11 @@ class DuhamelPage(QWidget):
         canvas.clear_axes()
         canvas.set_labels("u(t)", "Time (s)", "u (m)")
         canvas.add_series(
-            exact.time, exact.u, label="حل دقیق (پله‌به‌پله)",
+            exact.time, exact.u, label="exact (piecewise)",
             color=PALETTE["warning"], linewidth=1.6,
         )
         canvas.add_series(
-            duh.time, duh.u, label="انتگرال دوهامل",
+            duh.time, duh.u, label="Duhamel integral",
             color=PALETTE["accent"], linewidth=1.2, linestyle="--",
         )
         canvas.finalize(legend=True)
@@ -286,7 +288,7 @@ class DuhamelPage(QWidget):
         fill_table(
             self.table,
             rows,
-            formats=("0.000", "0.0", "0.0000", "0.0000", "0.0", "0.0", "0.000000", "0.000000", "0.000000"),
+            formats=(".3f", ".1f", ".4f", ".4f", ".1f", ".1f", ".6f", ".6f", ".6f"),
         )
 
     def export_csv(self) -> None:

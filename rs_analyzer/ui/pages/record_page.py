@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -30,6 +30,7 @@ from ...core.engine import MotionData
 from ...core.motion import read_csv_motion
 from ...core.record_tools import (
     RecordSummary,
+    acceleration_to_g,
     crop_window,
     filter_motion,
     linear_detrend,
@@ -61,7 +62,7 @@ class RecordPage(QWidget):
     def _build_controls(self) -> QWidget:
         frame = card(self)
         frame.setFixedWidth(360)
-        lay = card_body(frame, "ورودی و تصحیح رکورد")
+        lay = card_body(frame, "ورودی و تصحیح رکورد", spacing=7, scroll=True)
 
         source_row = QHBoxLayout()
         self.source_label = QLabel("فایلی بارگذاری نشده است", frame)
@@ -95,16 +96,23 @@ class RecordPage(QWidget):
         self.mean_check = QCheckBox("حذف میانگین", frame)
         self.detrend_check = QCheckBox("حذف روند خطی", frame)
         lay.addLayout(grid)
-        lay.addWidget(self.mean_check)
-        lay.addWidget(self.detrend_check)
+        checks = QHBoxLayout()
+        checks.addWidget(self.mean_check)
+        checks.addWidget(self.detrend_check)
+        checks.addStretch(1)
+        lay.addLayout(checks)
 
         filter_title = QLabel("فیلتر صفر فاز (باترورث)", frame)
         filter_title.setObjectName("FieldLabel")
-        lay.addWidget(filter_title)
+        self.filter_on = QCheckBox("فعال", frame)
+        filter_row = QHBoxLayout()
+        filter_row.addWidget(filter_title)
+        filter_row.addStretch(1)
+        filter_row.addWidget(self.filter_on)
+        lay.addLayout(filter_row)
         filter_grid = QGridLayout()
         filter_grid.setHorizontalSpacing(8)
         filter_grid.setVerticalSpacing(8)
-        self.filter_on = QCheckBox("فعال", frame)
         self.low_edit = num_edit("", frame)
         self.low_edit.setPlaceholderText("0.5")
         self.high_edit = num_edit("", frame)
@@ -113,7 +121,6 @@ class RecordPage(QWidget):
         field(filter_grid, 0, "فرکانس پایین (Hz)", self.low_edit, "خالی بگذارید تا بالاگذر نباشد")
         field(filter_grid, 1, "فرکانس بالا (Hz)", self.high_edit, "خالی بگذارید تا پایین‌گذر نباشد")
         field(filter_grid, 2, "مرتبه", self.order_edit)
-        lay.addWidget(self.filter_on)
         lay.addLayout(filter_grid)
 
         crop_grid = QGridLayout()
@@ -136,37 +143,43 @@ class RecordPage(QWidget):
         lay.addWidget(self.scale_on)
         lay.addLayout(scale_grid)
 
-        lay.addStretch(1)
+        # The action buttons stay pinned below the scrolling body so they are
+        # reachable at any window height.
+        outer = frame.layout()
+        footer = QWidget(frame)
+        foot = QVBoxLayout(footer)
+        foot.setContentsMargins(16, 8, 16, 12)
+        foot.setSpacing(6)
 
         actions = QHBoxLayout()
-        apply_btn = QPushButton("اعمال و مقایسه", frame)
+        apply_btn = QPushButton("اعمال و مقایسه", footer)
         apply_btn.setObjectName("Primary")
         apply_btn.clicked.connect(self.apply)
-        reset_btn = QPushButton("بازگشت به فایل", frame)
+        reset_btn = QPushButton("بازگشت به فایل", footer)
         reset_btn.setObjectName("Ghost")
         reset_btn.clicked.connect(self.reset)
-        use_btn = QPushButton("استفاده در تحلیل", frame)
+        use_btn = QPushButton("استفاده در تحلیل", footer)
         use_btn.setObjectName("Secondary")
         use_btn.clicked.connect(self.use_in_analysis)
         actions.addWidget(apply_btn)
         actions.addWidget(reset_btn)
-        lay.addLayout(actions)
-        lay.addWidget(use_btn)
-
-        lay.addWidget(
+        foot.addLayout(actions)
+        foot.addWidget(use_btn)
+        foot.addWidget(
             hint(
                 "PGV و PGD با انتگرال‌گیری ساده به‌دست می‌آیند؛ تصحیح خط مبنای "
                 "چندجمله‌ای PEER اعمال نمی‌شود. فیلتر در حوزه فرکانس و با فاز صفر است.",
-                frame,
+                footer,
             )
         )
+        outer.addWidget(footer)
         return frame
 
     def _build_results(self) -> QWidget:
         frame = card(self)
         lay = card_body(frame, "پیش و پس از تصحیح")
         self.summary_table = table(["کمیت", "قبل", "بعد"], frame)
-        self.summary_table.setMaximumHeight(210)
+        self.summary_table.setMaximumHeight(170)
         lay.addWidget(self.summary_table)
 
         self.tabs = QTabWidget(frame)
@@ -176,7 +189,7 @@ class RecordPage(QWidget):
             ("vel", "سرعت (انتگرال ساده)"),
             ("disp", "جابه‌جایی (انتگرال ساده)"),
         ):
-            panel = ChartPanel(frame, min_height=280)
+            panel = ChartPanel(frame, min_height=250)
             panel.set_title_fa(title)
             self.panels[key] = panel
             self.tabs.addTab(panel, title)
@@ -234,8 +247,6 @@ class RecordPage(QWidget):
             motion = read_csv_motion(path, default_dt=default_dt)
             unit = self.unit_combo.currentText()
             if unit != "g":
-                from ...core.record_tools import acceleration_to_g
-
                 motion = MotionData(
                     acc_g=acceleration_to_g(motion.acc_g, unit),
                     dt=motion.dt,
@@ -318,20 +329,16 @@ class RecordPage(QWidget):
         b = RecordSummary.of(before)
         a = RecordSummary.of(after)
         rows = [
-            ("تعداد نمونه", before.n, after.n),
-            ("مدت (s)", before.duration, after.duration),
-            ("PGA (g)", b.pga_g, a.pga_g),
-            ("PGV (m/s)", b.pgv_ms, a.pgv_ms),
-            ("PGD (m)", b.pgd_m, a.pgd_m),
-            ("شدت آریاس (m/s)", b.arias, a.arias),
-            ("مدت دوام ۵–۹۵٪ (s)", b.duration_595, a.duration_595),
-            ("میانگین (g)", b.mean_g, a.mean_g),
+            ("تعداد نمونه", str(before.n), str(after.n)),
+            ("مدت (s)", f"{before.duration:.2f}", f"{after.duration:.2f}"),
+            ("PGA (g)", f"{b.pga_g:.4f}", f"{a.pga_g:.4f}"),
+            ("PGV (m/s)", f"{b.pgv_ms:.5f}", f"{a.pgv_ms:.5f}"),
+            ("PGD (m)", f"{b.pgd_m:.6f}", f"{a.pgd_m:.6f}"),
+            ("شدت آریاس (m/s)", f"{b.arias:.5f}", f"{a.arias:.5f}"),
+            ("مدت دوام ۵–۹۵٪ (s)", f"{b.duration_595:.3f}", f"{a.duration_595:.3f}"),
+            ("میانگین (g)", f"{b.mean_g:.6f}", f"{a.mean_g:.6f}"),
         ]
-        fill_table(
-            self.summary_table,
-            rows,
-            formats=("", "0", "0.0000", "0.00000", "0.000000", "0.00000", "0.000", "0.000000"),
-        )
+        fill_table(self.summary_table, rows)
 
     def _plot(self, before: MotionData, after: MotionData, key: str, unit: str) -> None:
         acc_before = before.acc_g
@@ -355,10 +362,10 @@ class RecordPage(QWidget):
             ylabel,
         )
         canvas.add_series(
-            before.time(), y_before, label="قبل", color="#94a3b8", linewidth=1.0
+            before.time(), y_before, label="before", color="#94a3b8", linewidth=1.0
         )
         canvas.add_series(
-            after.time(), y_after, label="بعد", color=PALETTE["accent"], linewidth=1.2
+            after.time(), y_after, label="after", color=PALETTE["accent"], linewidth=1.2
         )
         canvas.finalize(legend=True)
 
