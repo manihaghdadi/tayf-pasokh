@@ -68,6 +68,27 @@ class GuiSmokeTest(unittest.TestCase):
 
         window.close()
 
+    def test_header_run_uses_the_current_page(self):
+        """The header button must not analyse the data page from another page."""
+        window = MainWindow()
+
+        window.navigate("harmonic")
+        window.trigger_analysis()
+        self.assertIs(window.stack.currentWidget(), window.harmonic)
+        self.assertIsNotNone(window.harmonic._result)
+
+        window.navigate("duhamel")
+        window.trigger_analysis()
+        self.assertIs(window.stack.currentWidget(), window.duhamel)
+        self.assertIsNotNone(window.duhamel._duhamel)
+
+        # Pages without their own calculation keep the spectrum-analysis path.
+        window.navigate("data")
+        self.assertIsNone(window._page_action())
+        window.navigate("charts")
+        self.assertIsNone(window._page_action())
+        window.close()
+
     def test_earthquake_pages(self):
         from rs_analyzer.core.engine import AnalysisSettings, run_analysis
         from rs_analyzer.core.motion import synthetic_motion

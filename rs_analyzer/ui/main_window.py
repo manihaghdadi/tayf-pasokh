@@ -67,6 +67,15 @@ NAV_ITEMS = [
     ("help", "راهنما و مبانی"),
 ]
 
+PAGE_RUN_HINT = {
+    "record": "همان «اعمال و مقایسه»: تصحیح رکورد و نمایش پیش/پس",
+    "harmonic": "همان «محاسبه پاسخ»: پاسخ هارمونیک روی همین صفحه",
+    "duhamel": "همان «محاسبه و مقایسه»: دوهامل و حل پله‌به‌پله",
+    "timehistory": "همان «محاسبه پاسخ زمانی» برای دوره و میرایی این صفحه",
+    "fourier": "همان «محاسبه طیف فوریه» روی همین صفحه",
+    "design": "طیف طرح، یا میانگین رکوردها در تب «چند رکورد و خاک»",
+}
+
 PAGE_META = {
     "dashboard": ("داشبورد", "نمای کلی رکورد زلزله و نتایج تحلیل طیف پاسخ"),
     "data": ("داده و تنظیمات", "ورود دستی شتاب‌نگاشت یا بارگذاری CSV، میرایی و بازه دوره تناوب"),
@@ -128,6 +137,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.result: AnalysisResult | None = None
         self.worker: AnalysisWorker | None = None
+        self.current_key = "dashboard"
 
         self.setWindowTitle("طیف‌پاسخ — تحلیل طیف پاسخ زلزله")
         self.setMinimumSize(1180, 700)
@@ -426,6 +436,12 @@ class MainWindow(QMainWindow):
         title, subtitle = PAGE_META[key]
         self.title_label.setText(title)
         self.subtitle_label.setText(subtitle)
+        self.current_key = key
+        self.run_button.setToolTip(
+            PAGE_RUN_HINT.get(
+                key, "اجرای تحلیل طیف پاسخ روی دادهٔ صفحهٔ «داده و تنظیمات»"
+            )
+        )
 
     def _on_status(self, message: str) -> None:
         self.status_label.setText(message)
@@ -442,8 +458,36 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # analysis
     # ------------------------------------------------------------------
+    def _page_action(self):
+        """The calculation the header button runs on the current page.
+
+        Pages that own a calculation (harmonic, Duhamel, ...) keep their own
+        inputs and charts; running the global spectrum here would analyse the
+        data page instead and jump away, which is not what the button says.
+        """
+        key = self.current_key
+        if key == "record":
+            return self.record.apply
+        if key == "harmonic":
+            return self.harmonic.compute
+        if key == "duhamel":
+            return self.duhamel.compute
+        if key == "timehistory":
+            return self.time_history.compute
+        if key == "fourier":
+            return self.fourier.compute
+        if key == "design":
+            if self.design.tabs.currentIndex() == 1:
+                return self.design.compute_multi
+            return self.design.compute_design
+        return None
+
     def trigger_analysis(self) -> None:
         if self.worker is not None and self.worker.isRunning():
+            return
+        action = self._page_action()
+        if action is not None:
+            action()
             return
         self.data_page.on_run()
 
