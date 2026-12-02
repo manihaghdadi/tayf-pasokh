@@ -31,12 +31,14 @@ from ...core.motion import read_csv_motion
 from ...core.record_tools import (
     RecordSummary,
     acceleration_to_g,
+    baseline_correction,
     crop_window,
     filter_motion,
     linear_detrend,
     read_at2,
     remove_mean,
     scale_to_pga,
+    tukey_window,
 )
 from ..theme import PALETTE
 from ..widgets.chart import ChartPanel
@@ -101,6 +103,17 @@ class RecordPage(QWidget):
         checks.addWidget(self.detrend_check)
         checks.addStretch(1)
         lay.addLayout(checks)
+
+        self.baseline_combo = QComboBox(frame)
+        self.baseline_combo.addItems(["بدون", "درجهٔ ۰", "درجهٔ ۱", "درجهٔ ۲"])
+        self.baseline_combo.setToolTip(
+            "چندجمله‌ای به سرعت انتگرال‌شده برازش می‌شود و از شتاب حذف می‌گردد"
+        )
+        field(grid, 2, "تصحیح خط مبنا", self.baseline_combo)
+        self.baseline_disp = QCheckBox("روی جابه‌جایی هم اعمال شود", frame)
+        self.taper_check = QCheckBox("پنجرهٔ کسینوسی ۵٪ در دو انتها", frame)
+        lay.addWidget(self.baseline_disp)
+        lay.addWidget(self.taper_check)
 
         filter_title = QLabel("فیلتر صفر فاز (باترورث)", frame)
         filter_title.setObjectName("FieldLabel")
@@ -167,8 +180,9 @@ class RecordPage(QWidget):
         foot.addWidget(use_btn)
         foot.addWidget(
             hint(
-                "PGV و PGD با انتگرال‌گیری ساده به‌دست می‌آیند؛ تصحیح خط مبنای "
-                "چندجمله‌ای PEER اعمال نمی‌شود. فیلتر در حوزه فرکانس و با فاز صفر است.",
+                "PGV و PGD با انتگرال‌گیری ساده به‌دست می‌آیند؛ برای صفر شدن "
+                "سرعت و جابه‌جایی انتهایی، تصحیح خط مبنا را فعال کنید. فیلتر در "
+                "حوزه فرکانس و با فاز صفر است.",
                 footer,
             )
         )
@@ -286,6 +300,15 @@ class RecordPage(QWidget):
                 motion = linear_detrend(motion)
             if self.mean_check.isChecked():
                 motion = remove_mean(motion)
+            baseline_index = self.baseline_combo.currentIndex()
+            if baseline_index > 0:
+                motion = baseline_correction(
+                    motion,
+                    order=baseline_index - 1,
+                    correct_displacement=self.baseline_disp.isChecked(),
+                )
+            if self.taper_check.isChecked():
+                motion = tukey_window(motion, 0.05)
             if self.filter_on.isChecked():
                 low = self._optional_float(self.low_edit)
                 high = self._optional_float(self.high_edit)

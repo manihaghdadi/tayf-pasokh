@@ -47,8 +47,11 @@ class _TableProxy(QSortFilterProxyModel):
         self._damping: float | None = None
 
     def _refresh(self) -> None:
-        if hasattr(self, "invalidateRowsFilter"):
-            self.invalidateFilter()
+        # Qt 6.10 deprecated invalidateFilter(); the begin/end pair is the
+        # replacement and is also what keeps the row mapping consistent.
+        if hasattr(self, "beginFilterChange"):
+            self.beginFilterChange()
+            self.endFilterChange(QSortFilterProxyModel.Direction.Rows)
         else:  # pragma: no cover - older Qt
             self.invalidateFilter()
 

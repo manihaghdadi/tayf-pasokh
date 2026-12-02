@@ -8,15 +8,17 @@ integrator is kept as an independent reference and for the system explorer.
 The user interface is Persian and right-to-left; every plot and result is displayed
 inside the application itself.
 
-**Version:** 2.2.0
+**Version:** 2.3.0
 
 [English](README.md) | [فارسی](README_FA.md)
 
 ## Download (ready to run, no Python required)
 
-Get the 64-bit Windows build from the [Releases page](https://github.com/manihaghdadi/tayf-pasokh/releases/latest):
-extract the whole zip archive and run `TayfPasokh.exe`
-(the exe must stay next to its `_internal` folder).
+Get the 64-bit Windows build from the [Releases page](https://github.com/manihaghdadi/tayf-pasokh/releases/latest).
+Each release ships two files: `tayf-pasokh-<version>-setup.exe` (installer, per-user,
+no administrator rights needed) and `tayf-pasokh-<version>-win64.zip` (portable —
+extract the whole archive and run `TayfPasokh.exe`; the exe must stay next to its
+`_internal` folder).
 
 ## Screenshots
 
@@ -31,6 +33,10 @@ extract the whole zip archive and run `TayfPasokh.exe`
 | Results table | Help & theory |
 |---|---|
 | ![Results table](docs/screenshots/05-results.png) | ![Help and theory](docs/screenshots/06-help.png) |
+
+| Record tools: baseline correction, taper, filters |
+|---|
+| ![Record tools](docs/screenshots/07-record.png) |
 
 > Screenshots were captured with the synthetic sample record that ships with the app.
 
@@ -202,7 +208,12 @@ record the spectrum agrees with the open-source `gmspy` package to within 0.19 %
 page that overestimated peaks by up to 50 %, and adds per-page GUI tests plus the real
 record in `samples/`.
 
-Current result: **70 tests, all passing**.
+Version 2.3.0 closes the remaining record-processing and distribution gaps: polynomial
+baseline correction (degrees 0–2, optionally on displacement) and a 5 % cosine taper in
+the record tools, a per-user Windows installer built with Inno Setup, nine new dialog and
+file-export tests, and a benchmark with `docs/PERFORMANCE.md`.
+
+Current result: **82 tests, all passing**.
 
 ## Build the Windows executable
 
@@ -254,8 +265,11 @@ spectrum_app/
 ## Explicit limitations
 
 - The analysis is **linear**; non-linear behaviour (yielding, stiffness degradation) is not modelled.
-- PGV and PGD are **raw trapezoidal integrations** of the acceleration unless you apply
-  the record tools; the PEER polynomial baseline correction is not implemented.
+- PGV and PGD are **raw trapezoidal integrations** of the acceleration. The record page
+  offers a polynomial baseline correction (optionally on displacement), a cosine taper and
+  the zero-phase filter; it is not identical to PEER's exact processing and filter edge
+  effects remain.
+- The executable and the installer carry **no code signature**; Windows may show SmartScreen.
 - The band-pass filter is a zero-phase Butterworth *magnitude* applied by FFT; it is not
   a time-domain `filtfilt` and edge effects at the record ends remain.
 - **No comparison against a reference program (e.g. SeismoSignal) has been performed yet.**

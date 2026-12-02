@@ -82,24 +82,42 @@ jobs:
           $sizeMb = [math]::Round((Get-Item $zip).Length / 1MB, 1)
           Write-Host "Archive: $zip ($sizeMb MB, $($entries.Count) entries)"
 
-      - name: Attach the zip to the release of this tag
+      - name: Build the installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe not found after installing Inno Setup" }
+          $version = $env:GITHUB_REF_NAME.TrimStart("v")
+          & $iscc "/DAppVersion=$version" "installer\TayfPasokh.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+          $setup = "installer\Output\tayf-pasokh-$version-setup.exe"
+          if (-not (Test-Path $setup)) { throw "Installer was not produced at $setup" }
+          $sizeMb = [math]::Round((Get-Item $setup).Length / 1MB, 1)
+          Write-Host "Installer: $setup ($sizeMb MB)"
+
+      - name: Attach the zip and the installer to the release of this tag
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           name: طیف‌پاسخ ${{ github.ref_name }} — ویندوز ۶۴بیتی
           body: |
-            نسخهٔ آمادهٔ اجرا برای ویندوز ۶۴بیتی (بدون نیاز به پایتون).
+            دو گزینه برای ویندوز ۶۴بیتی (بدون نیاز به پایتون):
 
-            فایل zip را کامل استخراج کنید و `TayfPasokh.exe` را اجرا کنید؛
-            فایل exe باید کنار پوشهٔ `_internal` بماند.
+            - `tayf-pasokh-<version>-setup.exe` — نصب‌کننده، per-user و بدون نیاز به
+              دسترسی مدیر؛ میان‌بر منو و دسکتاپ و حذف‌کنندهٔ استاندارد.
+            - `tayf-pasokh-<version>-win64.zip` — نسخهٔ قابل حمل؛ zip را کامل استخراج
+              کنید و `TayfPasokh.exe` را اجرا کنید (exe باید کنار پوشهٔ `_internal` بماند).
 
-            - این فایل امضای دیجیتال ندارد؛ ویندوز ممکن است پیام SmartScreen نشان دهد
+            - این فایل‌ها امضای دیجیتال ندارند؛ ویندوز ممکن است پیام SmartScreen نشان دهد
               («More info» → «Run anyway»).
             - دادهٔ نمونهٔ پیش‌فرض مصنوعی است؛ رکورد واقعی El Centro 1940 هم
               در پوشهٔ `samples` پروژه موجود است.
-            - گزارش اعتبارسنجی: `docs/VALIDATION.md`
+            - گزارش اعتبارسنجی: `docs/VALIDATION.md` · کارایی: `docs/PERFORMANCE.md`
 
             فهرست تغییرها در پایین همین صفحه تولید می‌شود.
-          files: tayf-pasokh-${{ github.ref_name }}-win64.zip
+          files: |
+            tayf-pasokh-${{ github.ref_name }}-win64.zip
+            installer/Output/tayf-pasokh-*-setup.exe
           fail_on_unmatched_files: true
           generate_release_notes: true

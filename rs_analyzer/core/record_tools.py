@@ -3,9 +3,9 @@
 Everything here works on :class:`~rs_analyzer.core.engine.MotionData` and never
 mutates the input object: each helper returns a new record.
 
-Methods that are *not* implemented here are stated as such in the UI and the
-report: the PEER baseline-correction polynomial is not applied (only mean
-removal, linear detrending and a zero-phase Butterworth-magnitude filter).
+Available corrections: mean removal, linear detrending, a polynomial
+baseline correction on velocity (and optionally displacement), a cosine taper
+and a zero-phase Butterworth-magnitude filter.
 """
 
 from __future__ import annotations
@@ -199,6 +199,57 @@ def crop_window(motion: MotionData, t_start: float, t_end: float) -> MotionData:
     acc = motion.acc_g[first : int(keep[-1]) + 1]
     out = _copy(motion, acc, f"برش {t_start:g} تا {t_end:g} ثانیه")
     return out
+
+
+def _cumulative_trapezoid(y: np.ndarray, dt: float) -> np.ndarray:
+    out = np.zeros(y.size, dtype=float)
+    if y.size > 1:
+        out[1:] = np.cumsum(0.5 * (y[1:] + y[:-1]) * dt)
+    return out
+
+
+def _remove_integral_trend(
+    acc: np.ndarray, t: np.ndarray, dt: float, order: int, twice: bool
+) -> np.ndarray:
+    """Fit a polynomial to the (twice) integrated record and remove it."""
+    integ = _cumulative_trapezoid(acc, dt)
+    derivative_order = 1
+    if twice:
+        integ = _cumulative_trapezoid(integ, dt)
+        derivative_order = 2
+    coeffs = np.polyfit(t, integ, max(order, 0))
+    for _ in range(derivative_order):
+        coeffs = np.polyder(coeffs)
+    return acc - np.polyval(coeffs, t)
+
+
+def baseline_correction(
+    motion: MotionData,
+    order: int = 1,
+    correct_displacement: bool = False,
+) -> MotionData:
+    """Polynomial baseline correction in the manner of the PEER processing.
+
+    A polynomial of degree ``order`` is fitted to the velocity obtained by
+    integrating the acceleration, and its derivative is removed from the
+    acceleration; with ``correct_displacement`` the same is done once more on
+    the displacement (degree ``order + 1``).  This is what keeps the final
+    velocity and displacement near zero, which raw trapezoidal integration of
+    an uncorrected record does not.
+    """
+    if order < 0:
+        raise ValueError("درجهٔ چندجمله‌ای تصحیح خط مبنا نمی‌تواند منفی باشد.")
+    if motion.n < 4:
+        raise ValueError("برای تصحیح خط مبنا حداقل چهار نمونه لازم است.")
+    t = motion.time()
+    acc = np.asarray(motion.acc_g, dtype=float)
+    acc = _remove_integral_trend(acc, t, motion.dt, order, twice=False)
+    if correct_displacement:
+        acc = _remove_integral_trend(acc, t, motion.dt, order + 1, twice=True)
+    label = f"تصحیح خط مبنای چندجمله‌ای درجهٔ {order}"
+    if correct_displacement:
+        label += " + جابه‌جایی"
+    return _copy(motion, acc, label)
 
 
 def tukey_window(motion: MotionData, ratio: float = 0.05) -> MotionData:

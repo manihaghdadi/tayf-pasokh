@@ -34,6 +34,7 @@ from rs_analyzer.core.engine import (  # noqa: E402
     newmark_beta,
     response_spectrum,
 )
+from rs_analyzer.core.motion import synthetic_motion  # noqa: E402
 from rs_analyzer.core.fourier import (  # noqa: E402
     amplitude_spectrum,
     moving_average,
@@ -49,6 +50,7 @@ from rs_analyzer.core.piecewise_exact import (  # noqa: E402
 )
 from rs_analyzer.core.record_tools import (  # noqa: E402
     acceleration_to_g,
+    baseline_correction,
     crop_window,
     filter_motion,
     linear_detrend,
@@ -146,6 +148,30 @@ class RecordToolsTest(unittest.TestCase):
         self.assertEqual(cropped.n, 3)
         scaled = scale_to_pga(motion, 0.5)
         self.assertAlmostEqual(scaled.pga_g, 0.5, places=12)
+
+
+class BaselineCorrectionTest(unittest.TestCase):
+    def test_removes_a_velocity_drift(self):
+        dt = 0.01
+        t = np.arange(2000) * dt
+        drift = 0.05 + 0.3 * np.sin(2 * np.pi * 2.0 * t)
+        motion = MotionData(acc_g=drift, dt=dt, source="drift", note="")
+        raw_end = float(np.sum(0.5 * (drift[1:] + drift[:-1]) * dt))
+        corrected = baseline_correction(motion, order=1)
+        end = float(np.sum(0.5 * (corrected.acc_g[1:] + corrected.acc_g[:-1]) * dt))
+        self.assertAlmostEqual(raw_end, 1.0, places=2)
+        self.assertLess(abs(end), 0.01)
+
+    def test_preserves_the_peak_and_the_length(self):
+        motion = synthetic_motion(duration=10.0, dt=0.01, seed=5)
+        corrected = baseline_correction(motion, order=2, correct_displacement=True)
+        self.assertEqual(corrected.n, motion.n)
+        self.assertAlmostEqual(corrected.pga_g, motion.pga_g, delta=0.02 * motion.pga_g)
+
+    def test_rejects_negative_order(self):
+        motion = synthetic_motion(duration=2.0, dt=0.01, seed=3)
+        with self.assertRaises(ValueError):
+            baseline_correction(motion, order=-1)
 
 
 class HarmonicTest(unittest.TestCase):

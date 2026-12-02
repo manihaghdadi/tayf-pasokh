@@ -288,7 +288,7 @@ class DuhamelPage(QWidget):
         fill_table(
             self.table,
             rows,
-            formats=(".3f", ".1f", ".4f", ".4f", ".1f", ".1f", ".6f", ".6f", ".6f"),
+            formats=(".3f", ".4g", ".3f", ".3f", ".4g", ".4g", ".4g", ".4g", ".4g"),
         )
 
     def export_csv(self) -> None:
