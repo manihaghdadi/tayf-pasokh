@@ -223,6 +223,18 @@ class HarmonicTest(unittest.TestCase):
 
 
 class DuhamelTest(unittest.TestCase):
+    def test_simpson_matches_the_exact_pulse(self):
+        """Regression: Simpson used to add the tail interval twice (≈50% high)."""
+        mass, stiffness, zeta = 200.0, 400000.0, 0.05
+        dt = 0.002
+        t = np.arange(int(1.5 / dt) + 1) * dt
+        p = np.interp(t, [0.0, 0.6, 1.5], [0.0, 4000.0, 0.0])
+        exact = piecewise_linear_response(t, p, mass, stiffness, zeta)
+        numeric = duhamel_response(p, dt, mass, stiffness, zeta, method="simpson")
+        peak = float(np.max(np.abs(numeric.u)))
+        self.assertLess(abs(peak - exact.peak_u) / exact.peak_u, 0.01)
+
+
     def test_linear_ramp_against_closed_form(self):
         mass, stiffness, zeta = 1000.0, 400000.0, 0.0
         w = math.sqrt(stiffness / mass)

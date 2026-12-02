@@ -55,13 +55,16 @@ def _cumulative_simpson(y: np.ndarray, dt: float) -> np.ndarray:
     """
     n = y.size
     out = np.zeros(n, dtype=float)
-    running = 0.0
+    simpson = 0.0
     for i in range(1, n):
-        if i % 2 == 0:
-            running += dt / 3.0 * (y[i - 2] + 4.0 * y[i - 1] + y[i])
+        if i % 2 == 1:
+            # The last interval of an odd run is not part of a Simpson panel;
+            # add it to the Simpson total without folding it back in, or the
+            # interval would be counted twice.
+            out[i] = simpson + 0.5 * dt * (y[i - 1] + y[i])
         else:
-            running += 0.5 * dt * (y[i - 1] + y[i])
-        out[i] = running
+            simpson += dt / 3.0 * (y[i - 2] + 4.0 * y[i - 1] + y[i])
+            out[i] = simpson
     return out
 
 

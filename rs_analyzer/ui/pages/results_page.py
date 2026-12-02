@@ -48,7 +48,7 @@ class _TableProxy(QSortFilterProxyModel):
 
     def _refresh(self) -> None:
         if hasattr(self, "invalidateRowsFilter"):
-            self.invalidateRowsFilter()
+            self.invalidateFilter()
         else:  # pragma: no cover - older Qt
             self.invalidateFilter()
 

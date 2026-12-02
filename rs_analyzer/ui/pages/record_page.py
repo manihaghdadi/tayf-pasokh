@@ -356,16 +356,12 @@ class RecordPage(QWidget):
         panel = self.panels[key]
         canvas = panel.canvas
         canvas.clear_axes()
-        canvas.set_labels(
-            {"acc": "Acceleration", "vel": "Velocity", "disp": "Displacement"}[key],
-            "Time (s)",
-            ylabel,
+        canvas.set_labels("", "زمان (s)", ylabel)
+        canvas.add_series(
+            before.time(), y_before, label="قبل", color="#94a3b8", linewidth=1.0
         )
         canvas.add_series(
-            before.time(), y_before, label="before", color="#94a3b8", linewidth=1.0
-        )
-        canvas.add_series(
-            after.time(), y_after, label="after", color=PALETTE["accent"], linewidth=1.2
+            after.time(), y_after, label="بعد", color=PALETTE["accent"], linewidth=1.2
         )
         canvas.finalize(legend=True)
 

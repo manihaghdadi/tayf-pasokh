@@ -251,20 +251,20 @@ class DuhamelPage(QWidget):
     def _draw(self, duh, exact, exact_uniform) -> None:  # noqa: ANN001
         canvas = self.u_panel.canvas
         canvas.clear_axes()
-        canvas.set_labels("u(t)", "Time (s)", "u (m)")
+        canvas.set_labels("", "زمان (s)", "u (m)")
         canvas.add_series(
-            exact.time, exact.u, label="exact (piecewise)",
+            exact.time, exact.u, label="دقیق (پله‌به‌پله)",
             color=PALETTE["warning"], linewidth=1.6,
         )
         canvas.add_series(
-            duh.time, duh.u, label="Duhamel integral",
+            duh.time, duh.u, label="انتگرال دوهامل",
             color=PALETTE["accent"], linewidth=1.2, linestyle="--",
         )
         canvas.finalize(legend=True)
 
         canvas_ab = self.ab_panel.canvas
         canvas_ab.clear_axes()
-        canvas_ab.set_labels("A(t) / B(t)", "Time (s)", "value")
+        canvas_ab.set_labels("", "زمان (s)", "مقدار")
         canvas_ab.add_series(duh.time, duh.a_integral, label="A(t)", color=PALETTE["accent"])
         canvas_ab.add_series(duh.time, duh.b_integral, label="B(t)", color=PALETTE["warning"])
         canvas_ab.finalize(legend=True)

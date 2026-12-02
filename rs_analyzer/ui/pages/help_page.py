@@ -3,7 +3,17 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QTextBrowser, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QHeaderView,
+    QLabel,
+    QPushButton,
+    QTextBrowser,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ...core.validation import run_validation, summarize
+from ._common import card, card_body, fill_table, hint, table
 
 HELP_HTML = """
 <html dir="rtl"><head><style>
@@ -73,8 +83,10 @@ th { background:#f2f6fa; }
 «ورودی و ابزار رکورد» میانگین/روند را حذف و فیلتر اعمال کنید. تصحیح خط مبنای
 چندجمله‌ای PEER پیاده‌سازی نشده است. فیلتر، باترورث با فاز صفر در حوزه فرکانس است و
 اثر لبه‌ها باقی می‌ماند.</li>
-<li><b>مقایسه با نرم‌افزار مرجعی مانند SeismoSignal هنوز انجام نشده است</b>؛
-اعتبارسنجی فقط با حل بسته و انتگرال‌گیر مستقل Runge–Kutta است.</li>
+<li><b>مقایسه با نرم‌افزار تجاری SeismoSignal انجام نشده است</b> (در دسترس نبود)؛
+در عوض، خروجی با بستهٔ متن‌باز و مستقل <code>gmspy</code> روی رکورد واقعی El Centro
+مقایسه شده و بیشینهٔ اختلاف PSA ۰٫۱۹٪ است (بخش ۷ و فایل
+<code>docs/VALIDATION.md</code>).</li>
 <li>ضرایب استاندارد ۲۸۰۰ در برنامه ذخیره نشده‌اند؛ فایل JSON خالی است و اعداد رسمی
 باید از متن آیین‌نامه وارد شوند.</li>
 <li>طیف پاسخ برای حرکت افقی زمین و یک مؤلفه ارائه می‌شود؛ اثر هم‌زمانی مؤلفه‌ها یا
@@ -87,16 +99,16 @@ th { background:#f2f6fa; }
 
 <h2>۷. اعتبارسنجی محاسبات</h2>
 <div class="ok">
-<p>هسته محاسباتی با آزمون‌های خودکار در برابر مراجع تحلیلی بررسی می‌شود:</p>
-<ul>
-<li>نوسان آزاد میرا: مقایسه پاسخ عددی با حل تحلیلی
-<code>u(t) = e<sup>−ζωt</sup>(A cos ω<sub>d</sub>t + B sin ω<sub>d</sub>t)</code>.</li>
-<li>مقایسه طیف محاسبه‌شده با یک انتگرال‌گیر مستقل (Runge–Kutta مرتبه چهارم) با گام
-بسیار کوچک.</li>
-<li>بررسی روابط <code>PSV = ωSd</code> و <code>PSA = ω²Sd</code> و حد مجانبی
-<code>PSA → PGA</code> برای دوره‌های بسیار کوتاه.</li>
-<li>بررسی کاهش دامنه طیف با افزایش میرایی.</li>
-</ul>
+<p>هسته محاسباتی در برابر مراجع <b>مستقل</b> بررسی می‌شود، نه در برابر خودش:
+حل بستهٔ ارتعاش آزاد و پاسخ هارمونیک، حدهای مجانبی پلهٔ شتاب
+(<code>PSA → PGA</code> و <code>PSA → 2PGA</code>)، قضیهٔ پارسوال، حل دقیق
+پله‌به‌پله در برابر انتگرال دوهامل، نقاط لنگر طیف طرح، و یک انتگرال‌گیر
+مستقل Newmark-β و Runge–Kutta.</p>
+<p>دکمهٔ «اجرای اعتبارسنجی» در بالای همین صفحه، ۹ سنجه را اجرا می‌کند و خطای
+هرکدام را در برابر تلورانس نشان می‌دهد (کمتر از یک ثانیه). گزارش کامل و
+بازتولیدپذیر در <code>docs/VALIDATION.md</code> است.</p>
+<p>روی رکورد واقعی <b>El Centro 1940 (N-S)</b>، طیف این برنامه با بستهٔ مستقل
+<code>gmspy</code> مقایسه شده است: بیشینهٔ اختلاف PSA ۰٫۱۹٪ (میانه ۰٫۰۱۵٪).</p>
 <p>اجرای آزمون‌ها: <code>python -m unittest discover -s tests -v</code></p>
 </div>
 
@@ -116,13 +128,82 @@ Caltech</i>.</li>
 
 
 class HelpPage(QWidget):
+    """Method notes plus a one-click run of the accuracy checks."""
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 18, 24, 18)
         root.setSpacing(12)
+
+        panel = card(self)
+        lay = card_body(panel, "اعتبارسنجی خودکار محاسبات")
+        row = QVBoxLayout()
+        row.setSpacing(6)
+        self.summary = QLabel("هنوز اجرا نشده است.", panel)
+        self.summary.setObjectName("Hint")
+        self.run_button = QPushButton("اجرای اعتبارسنجی", panel)
+        self.run_button.setObjectName("Secondary")
+        self.run_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.run_button.setMaximumWidth(220)
+        self.run_button.clicked.connect(self.run_checks)
+        row.addWidget(self.run_button)
+        row.addWidget(self.summary)
+        lay.addLayout(row)
+
+        self.results_table = table(["سنجه", "خطا", "تلورانس", "نتیجه"], panel)
+        header = self.results_table.horizontalHeader()
+        header.setStretchLastSection(False)
+        # Equal, full-width columns: the four values are short, so no column
+        # needs to size itself to its content and the table has no dead strip.
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.results_table.verticalHeader().setDefaultSectionSize(26)
+        self.results_table.setMinimumHeight(290)
+        self.results_table.setMaximumHeight(290)
+        lay.addWidget(self.results_table)
+        lay.addWidget(
+            hint(
+                "هر سنجه با یک مرجع مستقل مقایسه می‌شود (حل بسته، حد مجانبی، "
+                "انتگرال‌گیر دیگر). گزارش کامل: docs/VALIDATION.md",
+                panel,
+            )
+        )
+        root.addWidget(panel)
+
         browser = QTextBrowser(self)
         browser.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         browser.setOpenExternalLinks(False)
         browser.setHtml(HELP_HTML)
         root.addWidget(browser, 1)
+
+    def run_checks(self) -> list:
+        """Run the validation suite and show it; returns the check objects."""
+        results = run_validation()
+        rows = []
+        for check in results:
+            unit = f" {check.unit}" if check.unit else ""
+            if check.absolute:
+                error = f"{check.error:.2e}{unit}"
+                tol = f"{check.tolerance_pct:g}{unit}"
+            else:
+                error = f"{check.error_pct:.3g}٪"
+                tol = f"{check.tolerance_pct:g}٪"
+            rows.append(
+                [check.name, error, tol, "قبول" if check.passed else "رد"]
+            )
+        fill_table(self.results_table, rows)
+        # fill_table sizes columns to their content; stretch them back so the
+        # four columns cover the card instead of leaving a dead strip.
+        self.results_table.horizontalHeader().resizeSections(
+            QHeaderView.ResizeMode.Stretch
+        )
+        passed, total = summarize(results)
+        self.summary.setText(
+            f"{passed} از {total} سنجه در محدودهٔ تلورانس است."
+            if passed == total
+            else f"{total - passed} سنجه خارج از تلورانس: نتیجه را بررسی کنید."
+        )
+        self.summary.setStyleSheet(
+            "color:#15803d;" if passed == total else "color:#b91c1c;"
+        )
+        return results

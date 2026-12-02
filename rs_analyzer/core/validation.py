@@ -1,0 +1,245 @@
+"""Reproducible accuracy checks of the calculation core.
+
+Every check compares a computed number with an *independent* reference:
+a closed-form solution, an analytic limit, a conservation law, or a second
+integrator written for testing.  Nothing here re-uses the value it checks.
+
+The suite is deliberately fast (well under two seconds) so the same code can
+run from the GUI, from the test suite and from ``tools/run_validation.py``.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+from .design_spectrum import design_spectrum_2800
+from .duhamel import duhamel_response
+from .engine import G, exact_sdof_response, exact_spectrum, newmark_beta
+from .fourier import amplitude_spectrum
+from .harmonic import solve_harmonic
+from .motion import parse_acc_text, synthetic_motion
+from .piecewise_exact import piecewise_linear_response
+
+
+@dataclass(frozen=True)
+class Check:
+    """One comparison: a computed value against an independent reference."""
+
+    name: str
+    reference: str
+    computed: float
+    expected: float
+    tolerance_pct: float
+    unit: str = ""
+    absolute: bool = False
+
+    @property
+    def error(self) -> float:
+        return abs(self.computed - self.expected)
+
+    @property
+    def error_pct(self) -> float:
+        """Relative error in percent, or the absolute error for zero anchors."""
+        if self.absolute:
+            return self.error
+        return 100.0 * self.error / max(abs(self.expected), 1e-12)
+
+    @property
+    def passed(self) -> bool:
+        return self.error_pct <= self.tolerance_pct
+
+
+def _free_vibration() -> Check:
+    """Exact integrator against the closed-form damped oscillator."""
+    period, zeta, dt = 0.9, 0.08, 0.002
+    n = 1500
+    zero = np.zeros(n)
+    response = exact_sdof_response(zero, dt, period, zeta, u0=0.01, v0=0.05)
+    t = response.time[-1]
+    w = 2.0 * math.pi / period
+    wd = w * math.sqrt(1.0 - zeta * zeta)
+    decay = math.exp(-zeta * w * t)
+    a = 0.01
+    b = (0.05 + zeta * w * 0.01) / wd
+    expected = decay * (a * math.cos(wd * t) + b * math.sin(wd * t))
+    return Check(
+        "ارتعاش آزاد میرا",
+        "u(t) = e^(−ζωt)(A cos ω_d t + B sin ω_d t)",
+        float(response.u[-1]),
+        expected,
+        0.01,
+        "m",
+    )
+
+
+def _harmonic_amplitude() -> Check:
+    """Closed-form harmonic solver against the textbook dynamic factor."""
+    mass, stiffness, zeta = 200.0, 400000.0, 0.05
+    p0, omega = 4000.0, 0.5
+    result = solve_harmonic(mass, stiffness, zeta, p0, omega, duration=60.0, dt=0.002)
+    w = math.sqrt(stiffness / mass)
+    beta = omega / w
+    factor = 1.0 / math.sqrt((1.0 - beta**2) ** 2 + (2.0 * zeta * beta) ** 2)
+    expected = p0 / stiffness * factor
+    # Last excitation cycle only: the initial transient must have died out.
+    last = result.u_total[result.time > result.time[-1] - 2.0 * math.pi / omega]
+    return Check(
+        "دامنهٔ ماندگار هارمونیک",
+        "ρ = p₀/k · 1/√((1−β²)² + (2ζβ)²)",
+        float(np.max(np.abs(last))),
+        expected,
+        0.5,
+        "m",
+    )
+
+
+def _step_limits() -> Check:
+    """A constant ground acceleration of 1g must give PSA→2g at long T."""
+    dt = 0.01
+    ag = np.ones(int(10.0 / dt)) * G
+    psd, _v, _a = exact_spectrum(ag, dt, np.array([8.0]), 0.0)
+    psa = (2.0 * np.pi / 8.0) ** 2 * psd[0] / G
+    return Check(
+        "حد دورهٔ بلند برای پلهٔ شتاب",
+        "پلهٔ ۱g: PSA(T=8s) → 2·PGA",
+        float(psa),
+        2.0,
+        2.0,
+        "g",
+    )
+
+
+def _convergence() -> Check:
+    """Peak PSA must not depend on the internal refinement grid."""
+    motion = synthetic_motion(duration=12.0, dt=0.01, seed=7)
+    periods = np.array([0.35])
+    coarse, _v, _a = exact_spectrum(
+        motion.acc_ms2(), motion.dt, periods, 0.05, points_per_period=16
+    )
+    fine, _v2, _a2 = exact_spectrum(
+        motion.acc_ms2(), motion.dt, periods, 0.05, points_per_period=128
+    )
+    w = 2.0 * np.pi / periods
+    coarse_psa = float((w**2 * coarse / G)[0])
+    fine_psa = float((w**2 * fine / G)[0])
+    return Check(
+        "استقلال از شبکهٔ درونی",
+        "PSA(T=0.35) با ۱۶ و ۱۲۸ نقطه در هر دوره",
+        coarse_psa,
+        fine_psa,
+        1.0,
+        "g",
+    )
+
+
+def _newmark_crosscheck() -> Check:
+    """Exact piecewise solution against the independent Newmark integrator."""
+    motion = synthetic_motion(duration=8.0, dt=0.005, seed=11)
+    period = 0.6
+    exact = exact_sdof_response(motion.acc_ms2(), motion.dt, period, 0.05)
+    newmark = newmark_beta(motion.acc_ms2(), motion.dt, period, 0.05)
+    return Check(
+        "مقایسه با انتگرال‌گیر مستقل",
+        "بیشینه |u| از Newmark-β (β=0.25, γ=0.5)",
+        float(np.max(np.abs(exact.u))),
+        float(np.max(np.abs(newmark.u))),
+        0.5,
+        "m",
+    )
+
+
+def _parseval() -> Check:
+    """Energy of the Fourier amplitude spectrum against the time-domain energy."""
+    motion = synthetic_motion(duration=10.0, dt=0.01, seed=3)
+    spectrum = amplitude_spectrum(motion.acc_g, motion.dt, window="none")
+    energy_freq = float(np.sum(spectrum.amplitude[1:] ** 2) / 2.0)
+    energy_time = float(np.mean(motion.acc_g**2))
+    return Check(
+        "قضیهٔ پارسوال",
+        "Σ(A²/2) = mean(a²) روی کل رکورد",
+        energy_freq,
+        energy_time,
+        1.0,
+        "g²",
+    )
+
+
+def _duhamel_crosscheck() -> Check:
+    """Numerical Duhamel integral against the exact piecewise-linear solution."""
+    dt = 0.002
+    duration = 1.5
+    t = np.arange(int(round(duration / dt)) + 1, dtype=float) * dt
+    force = np.interp(t, [0.0, 0.6, duration], [0.0, 4000.0, 0.0])
+    pulse = piecewise_linear_response(t, force, 200.0, 400000.0, 0.05)
+    duh = duhamel_response(force, dt, 200.0, 400000.0, 0.05, method="simpson")
+    return Check(
+        "انتگرال دوهامل در برابر حل دقیق",
+        "بیشینه |u| از حل دقیق پله‌به‌پله",
+        float(np.max(np.abs(duh.u))),
+        float(np.max(np.abs(pulse.u))),
+        2.0,
+        "m",
+    )
+
+
+def _design_anchors() -> Check:
+    """The three-branch design spectrum must hit its own definition points."""
+    sds, sd1 = 1.2, 0.75
+    t0 = 0.2 * sd1 / sds
+    ts = sd1 / sds
+    points = design_spectrum_2800([0.0, t0, ts, 2.0 * ts], sds, sd1)
+    expected = np.array([0.4 * sds, sds, sds, sd1 / (2.0 * ts)])
+    error = float(np.max(np.abs(points.sa_g - expected)))
+    # The anchors are exact by construction, so the reported number is the
+    # worst absolute deviation from the four definition points (in g).
+    return Check(
+        "نقاط لنگر طیف طرح",
+        "Sa(0)=0.4SDS، Sa(T₀)=Sa(Ts)=SDS، Sa(2Ts)=SD1/2Ts",
+        error,
+        0.0,
+        1e-9,
+        "g",
+        absolute=True,
+    )
+
+
+def _parser_arabic_digits() -> Check:
+    """Persian digits and separators must give the same record as Latin text."""
+    latin = "0.05\n-0.12\n0.33"
+    persian = "۰٫۰۵\n−۰٫۱۲\n۰٫۳۳"
+    a = parse_acc_text(latin)
+    b = parse_acc_text(persian)
+    return Check(
+        "خواندن ارقام فارسی",
+        "مقایسهٔ متن فارسی با متن لاتین معادل",
+        float(np.max(np.abs(b))),
+        float(np.max(np.abs(a))),
+        1e-9,
+        "g",
+    )
+
+
+CHECKS = (
+    _free_vibration,
+    _harmonic_amplitude,
+    _step_limits,
+    _convergence,
+    _newmark_crosscheck,
+    _parseval,
+    _duhamel_crosscheck,
+    _design_anchors,
+    _parser_arabic_digits,
+)
+
+
+def run_validation() -> list[Check]:
+    """Run every benchmark and return the results in display order."""
+    return [check() for check in CHECKS]
+
+
+def summarize(results: list[Check]) -> tuple[int, int]:
+    """``(passed, total)`` for a finished run."""
+    return sum(1 for r in results if r.passed), len(results)

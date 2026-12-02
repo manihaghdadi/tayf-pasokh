@@ -6,6 +6,9 @@ object names, so the look can be changed here without touching the pages.
 
 from __future__ import annotations
 
+from PySide6.QtGui import QColor, QFont, QPalette
+from PySide6.QtWidgets import QApplication
+
 PALETTE = {
     "canvas": "#f1f5fa",
     "surface": "#ffffff",
@@ -356,13 +359,48 @@ QMenu::item {{ padding: 7px 12px; border-radius: 7px; }}
 QMenu::item:selected {{ background: #eef4f9; }}
 QMenu::separator {{ height: 1px; background: #eef3f8; margin: 5px 8px; }}
 QToolBar {{ background: transparent; border: none; spacing: 2px; }}
-QScrollBar:vertical {{ background: transparent; width: 9px; margin: 2px; }}
+QScrollBar:vertical {{ background: #f4f8fc; width: 9px; margin: 2px; border-radius: 4px; }}
 QScrollBar::handle:vertical {{ background: #c6d4e2; border-radius: 4px; min-height: 30px; }}
 QScrollBar::handle:vertical:hover {{ background: #a9bccf; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
-QScrollBar:horizontal {{ background: transparent; height: 9px; margin: 2px; }}
+QScrollBar:horizontal {{ background: #f4f8fc; height: 9px; margin: 2px; border-radius: 4px; }}
 QScrollBar::handle:horizontal {{ background: #c6d4e2; border-radius: 4px; min-width: 30px; }}
 QScrollBar::handle:horizontal:hover {{ background: #a9bccf; }}
 QSplitter::handle {{ background: transparent; }}
 """
+
+
+def light_palette() -> QPalette:
+    """A light palette, independent of the OS dark-mode setting.
+
+    Windows in dark mode hands the application a dark base colour, which shows
+    through every area the stylesheet does not paint (the empty part of a
+    table, a scrollbar groove, a dialog).
+    """
+    palette = QPalette()
+    palette.setColor(QPalette.ColorRole.Window, QColor(PALETTE["canvas"]))
+    palette.setColor(QPalette.ColorRole.WindowText, QColor(PALETTE["text"]))
+    palette.setColor(QPalette.ColorRole.Base, QColor(PALETTE["surface"]))
+    palette.setColor(QPalette.ColorRole.AlternateBase, QColor("#fafcfe"))
+    palette.setColor(QPalette.ColorRole.Text, QColor(PALETTE["text"]))
+    palette.setColor(QPalette.ColorRole.Button, QColor(PALETTE["surface"]))
+    palette.setColor(QPalette.ColorRole.ButtonText, QColor(PALETTE["text"]))
+    palette.setColor(QPalette.ColorRole.Highlight, QColor(PALETTE["accent"]))
+    palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
+    palette.setColor(QPalette.ColorRole.ToolTipBase, QColor(PALETTE["navy"]))
+    palette.setColor(QPalette.ColorRole.ToolTipText, QColor("#ffffff"))
+    palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(PALETTE["muted"]))
+    return palette
+
+
+def apply_theme(app: QApplication, *, direction_rtl: bool = True) -> None:
+    """Apply the whole visual identity of the app to ``app``."""
+    from PySide6.QtCore import Qt
+
+    app.setStyle("Fusion")
+    app.setPalette(light_palette())
+    app.setFont(QFont("Segoe UI", 10))
+    if direction_rtl:
+        app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+    app.setStyleSheet(APP_QSS)

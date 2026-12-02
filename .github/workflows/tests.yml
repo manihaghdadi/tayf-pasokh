@@ -48,3 +48,8 @@ jobs:
           PYTHONIOENCODING: utf-8
           QT_QPA_PLATFORM: offscreen
         run: python -m unittest discover -s tests -v
+
+      - name: Run the accuracy checks
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python tools/run_validation.py

@@ -183,9 +183,9 @@ class HarmonicPage(QWidget):
     def _draw_time(self, result) -> None:  # noqa: ANN001
         canvas = self.time_panel.canvas
         canvas.clear_axes()
-        canvas.set_labels("u(t) — total / steady / transient", "Time (s)", "u (m)")
+        canvas.set_labels("", "زمان (s)", "u (m)")
         canvas.add_series(
-            result.time, result.u_total, label="total", color=PALETTE["accent"], linewidth=1.7
+            result.time, result.u_total, label="کل", color=PALETTE["accent"], linewidth=1.7
         )
         canvas.add_series(
             result.time, result.u_steady, label="steady", color=PALETTE["warning"],
@@ -203,9 +203,9 @@ class HarmonicPage(QWidget):
         rd_canvas = self.rd_panel.canvas
         theta_canvas = self.theta_panel.canvas
         rd_canvas.clear_axes()
-        rd_canvas.set_labels("R_D", "β", "R_D")
+        rd_canvas.set_labels("", "β", "R_D")
         theta_canvas.clear_axes()
-        theta_canvas.set_labels("θ", "β", "θ (deg)")
+        theta_canvas.set_labels("", "β", "θ (deg)")
         for index, (zeta, (rd, theta)) in enumerate(table_.items()):
             color = PALETTE["chart_series"][index % len(PALETTE["chart_series"])]
             rd_canvas.add_series(betas, rd, label=f"ζ = {zeta:.0%}", color=color)

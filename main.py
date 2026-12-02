@@ -13,12 +13,12 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtGui import QFont, QGuiApplication  # noqa: E402
+from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from rs_analyzer import APP_NAME, APP_SUBTITLE  # noqa: E402
 from rs_analyzer.ui.main_window import MainWindow  # noqa: E402
-from rs_analyzer.ui.theme import APP_QSS  # noqa: E402
+from rs_analyzer.ui.theme import apply_theme  # noqa: E402
 
 
 def main() -> int:
@@ -29,10 +29,9 @@ def main() -> int:
     app.setApplicationName(APP_NAME)
     app.setApplicationDisplayName(f"{APP_NAME} — {APP_SUBTITLE}")
     app.setOrganizationName("Civil Engineering Project")
-    app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-    app.setStyle("Fusion")
-    app.setFont(QFont("Segoe UI", 10))
-    app.setStyleSheet(APP_QSS)
+    # Style, light palette, font and right-to-left layout in one place: the
+    # palette keeps Windows dark mode from showing through unstyled areas.
+    apply_theme(app)
 
     window = MainWindow()
     window.show()

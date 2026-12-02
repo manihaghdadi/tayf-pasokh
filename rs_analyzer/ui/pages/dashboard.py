@@ -142,9 +142,9 @@ class DashboardPage(QWidget):
         self.quick_title.setText("شتاب‌نگاشت ورودی زمین")
         self.quick_title.setText("شتاب‌نگاشت ورودی زمین")
         self.chart.set_labels(
-            "Ground acceleration",
-            "Time (s)",
-            "Acceleration (g)",
+            "",
+            "زمان (s)",
+            "شتاب (g)",
         )
         self.chart.add_series(
             motion.time(),
@@ -161,8 +161,8 @@ class DashboardPage(QWidget):
         self.quick_title.setText("طیف شتاب شبه‌طیفی PSA")
         self.quick_title.setText("طیف شتاب شبه‌طیفی PSA")
         self.chart.set_labels(
-            "Pseudo-acceleration spectrum",
-            "Period T (s)",
+            "",
+            "دوره تناوب (s)",
             "PSA (g)",
         )
         for i, spectrum in enumerate(result.spectra):

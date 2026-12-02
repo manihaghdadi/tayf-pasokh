@@ -191,7 +191,7 @@ class DesignPage(QWidget):
 
         canvas = self.design_panel.canvas
         canvas.clear_axes()
-        canvas.set_labels("Design spectrum", "Period T (s)", "Sa (g)")
+        canvas.set_labels("", "دوره تناوب (s)", "Sa (g)")
         canvas.add_series(
             design.periods, design.sa_g, label="design spectrum", color=PALETTE["danger"],
             linewidth=2.0,
@@ -309,7 +309,7 @@ class DesignPage(QWidget):
         self.multi_panel.set_title_fa("طیف‌های نرمال‌شده و میانگین گروه")
         canvas = self.multi_panel.canvas
         canvas.clear_axes()
-        canvas.set_labels("Sa/PGA", "Period T (s)", "Sa / PGA")
+        canvas.set_labels("", "دوره تناوب (s)", "Sa / PGA")
         warnings: list[str] = []
         for index, (name, group) in enumerate(groups.items()):
             color = PALETTE["chart_series"][index % len(PALETTE["chart_series"])]

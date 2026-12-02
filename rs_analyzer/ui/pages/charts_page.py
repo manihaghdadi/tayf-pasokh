@@ -128,9 +128,9 @@ class ChartsPage(QWidget):
         motion_panel = self.panels["motion"]
         motion_panel.canvas.clear_axes()
         motion_panel.canvas.set_labels(
-            "Ground acceleration",
-            "Time (s)",
-            "Acceleration (g)",
+            "",
+            "زمان (s)",
+            "شتاب (g)",
         )
         motion_panel.canvas.add_series(
             result.motion.time(),
@@ -142,15 +142,15 @@ class ChartsPage(QWidget):
         motion_panel.canvas.finalize(legend=False)
 
         specs = (
-            ("psa", "PSA spectrum", "PSA (g)", lambda s: s.psa_g),
-            ("psv", "PSV spectrum", "PSV (m/s)", lambda s: s.psv),
-            ("sd", "Sd spectrum", "Sd (m)", lambda s: s.sd),
+            ("psa", "PSA (g)", lambda s: s.psa_g),
+            ("psv", "PSV (m/s)", lambda s: s.psv),
+            ("sd", "Sd (m)", lambda s: s.sd),
         )
-        for i, (key, title, ylabel, getter) in enumerate(specs):
+        for key, ylabel, getter in specs:
             panel = self.panels[key]
             canvas = panel.canvas
             canvas.clear_axes()
-            canvas.set_labels(title, "Period T (s)", ylabel)
+            canvas.set_labels("", "دوره تناوب (s)", ylabel)
             for j, spectrum in enumerate(result.spectra):
                 if selected is not None and abs(spectrum.damping_percent - selected) > 1e-9:
                     continue
@@ -164,13 +164,13 @@ class ChartsPage(QWidget):
             canvas.finalize(legend=True, log_x=log_x)
 
         pairs = (
-            ("psa_sa", "PSA vs SA (g)", "a (g)", lambda s: s.psa_g, lambda s: s.sa_g),
-            ("psv_sv", "PSV vs SV (m/s)", "v (m/s)", lambda s: s.psv, lambda s: s.v_rel_peak),
+            ("psa_sa", "a (g)", lambda s: s.psa_g, lambda s: s.sa_g),
+            ("psv_sv", "v (m/s)", lambda s: s.psv, lambda s: s.v_rel_peak),
         )
-        for key, title, ylabel, pseudo, true in pairs:
+        for key, ylabel, pseudo, true in pairs:
             canvas = self.panels[key].canvas
             canvas.clear_axes()
-            canvas.set_labels(title, "Period T (s)", ylabel)
+            canvas.set_labels("", "دوره تناوب (s)", ylabel)
             for spectrum in result.spectra:
                 if selected is not None and abs(spectrum.damping_percent - selected) > 1e-9:
                     continue

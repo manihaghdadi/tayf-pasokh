@@ -14,14 +14,14 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from rs_analyzer.core.engine import run_analysis  # noqa: E402
 from rs_analyzer.ui.main_window import MainWindow  # noqa: E402
-from rs_analyzer.ui.theme import APP_QSS  # noqa: E402
+from rs_analyzer.ui.theme import apply_theme  # noqa: E402
 
 
 class GuiSmokeTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
-        cls.app.setStyleSheet(APP_QSS)
+        apply_theme(cls.app)
 
     def test_end_to_end_flow(self):
         window = MainWindow()

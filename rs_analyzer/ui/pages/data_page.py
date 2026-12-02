@@ -275,7 +275,7 @@ class DataPage(QWidget):
 
         metrics = ground_motion_metrics(motion)
         self.preview_chart.clear_axes()
-        self.preview_chart.set_labels("Ground acceleration", "Time (s)", "Acceleration (g)")
+        self.preview_chart.set_labels("", "زمان (s)", "شتاب (g)")
         self.preview_chart.add_series(
             motion.time(), motion.acc_g, label="a(t)", color=PALETTE["accent"], linewidth=1.0
         )

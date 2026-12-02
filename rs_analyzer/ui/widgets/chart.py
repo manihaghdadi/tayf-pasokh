@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (  # noqa: E402
     QWidget,
 )
 
-from ..fa import fa, setup_matplotlib  # noqa: E402
+from ..fa import setup_matplotlib  # noqa: E402
 
 GRID_COLOR = "#edf2f8"
 AXIS_COLOR = "#d3dee9"
@@ -105,10 +105,12 @@ class ChartCanvas(FigureCanvasQTAgg):
                 pass
 
     def set_labels(self, title: str, xlabel: str, ylabel: str) -> None:
-        """Axis/title labels are Latin notation (T (s), PSA (g), ...).
+        """Set the axis labels; Persian text is shaped by matplotlib itself.
 
-        Persian headings are drawn by QLabel above the canvas, because
-        matplotlib has no Arabic shaping engine.
+        matplotlib 3.11 lays out Arabic-script text (joining and right-to-left
+        order) natively, so the raw Persian string can be passed here.  The
+        heading above each chart is still a QLabel so it inherits the app font
+        and theme.
         """
         self._title = title
         self._xlabel = xlabel
@@ -134,7 +136,7 @@ class ChartCanvas(FigureCanvasQTAgg):
         self.ax.plot(
             xa,
             ya,
-            label=fa(label) if label else None,
+            label=label or None,
             color=color,
             linewidth=linewidth,
             linestyle=linestyle,
@@ -168,7 +170,7 @@ class ChartCanvas(FigureCanvasQTAgg):
         self.ax.text(
             0.5,
             0.5,
-            fa(text),
+            text,
             ha="center",
             va="center",
             transform=self.ax.transAxes,

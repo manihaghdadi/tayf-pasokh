@@ -164,7 +164,7 @@ class TimeHistoryPage(QWidget):
         ):
             canvas = panel.canvas
             canvas.clear_axes()
-            canvas.set_labels(label, "Time (s)", unit)
+            canvas.set_labels("", "زمان (s)", unit)
             canvas.add_series(response.time, values, label=label, color=color, linewidth=1.2)
             canvas.ax.plot(
                 [response.time[i_peak]],
@@ -178,7 +178,7 @@ class TimeHistoryPage(QWidget):
     def _plot_three(self, motion, period: float, zeta: float) -> None:  # noqa: ANN001
         canvas = self.multi_panel.canvas
         canvas.clear_axes()
-        canvas.set_labels("u(t) for three periods", "Time (s)", "u (m)")
+        canvas.set_labels("", "زمان (s)", "u (m)")
         base = float(period)
         for index, factor in enumerate((0.5, 1.0, 2.0)):
             value = max(base * factor, 0.01)

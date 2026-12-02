@@ -148,7 +148,7 @@ class FourierPage(QWidget):
     def _plot_fourier(self, spectrum) -> None:  # noqa: ANN001
         canvas = self.fourier_panel.canvas
         canvas.clear_axes()
-        canvas.set_labels("Fourier amplitude", "Frequency (Hz)", "Amplitude (g)")
+        canvas.set_labels("", "فرکانس (Hz)", "دامنه (g)")
         mask = spectrum.freqs_hz > 0
         canvas.add_series(
             spectrum.freqs_hz[mask],
@@ -168,7 +168,7 @@ class FourierPage(QWidget):
     def _plot_tripartite(self) -> None:
         canvas = self.tri_panel.canvas
         canvas.clear_axes()
-        canvas.set_labels("D–V–A", "Period T (s)", "PSV (m/s)")
+        canvas.set_labels("", "دوره تناوب (s)", "PSV (m/s)")
         if self._result is None or not self._result.spectra:
             return
         spectrum = self._result.spectra[0]

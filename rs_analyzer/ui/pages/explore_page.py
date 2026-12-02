@@ -346,7 +346,7 @@ class ExplorePage(QWidget):
             ylabel = "u (cm)"
 
         canvas.clear_axes()
-        canvas.set_labels("SDOF response history", "Time (s)", ylabel)
+        canvas.set_labels("", "زمان (s)", ylabel)
         canvas.add_series(
             response.time,
             y,
@@ -369,7 +369,7 @@ class ExplorePage(QWidget):
             return
 
         canvas.clear_axes()
-        canvas.set_labels("PSA spectrum", "Period T (s)", "PSA (g)")
+        canvas.set_labels("", "دوره تناوب (s)", "PSA (g)")
         canvas.add_series(
             self._periods,
             self._psa_g,

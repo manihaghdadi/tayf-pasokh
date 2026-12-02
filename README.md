@@ -8,7 +8,7 @@ integrator is kept as an independent reference and for the system explorer.
 The user interface is Persian and right-to-left; every plot and result is displayed
 inside the application itself.
 
-**Version:** 2.1.2
+**Version:** 2.2.0
 
 [English](README.md) | [فارسی](README_FA.md)
 
@@ -192,7 +192,17 @@ trend removal, band-pass attenuation, harmonic response vs RK4 for six `β/ζ` c
 step-size independence of the piecewise-exact solver, Parseval's theorem for the Fourier
 amplitude, and the three-branch design spectrum.
 
-Current result: **50 tests, all passing**.
+Version 2.2.0 adds a self-contained accuracy suite (`rs_analyzer/core/validation.py`,
+run from the Help page or with `python tools/run_validation.py`): nine checks, each
+against an independent reference (closed-form free vibration and harmonic amplitude, the
+`PSA → 2·PGA` step limit, Parseval, Duhamel vs the piecewise-exact solution, design
+spectrum anchors, an independent Newmark integrator). On the real El Centro 1940 (N-S)
+record the spectrum agrees with the open-source `gmspy` package to within 0.19 % (median
+0.015 %); see `docs/VALIDATION.md`. It also fixes a Simpson-quadrature bug in the Duhamel
+page that overestimated peaks by up to 50 %, and adds per-page GUI tests plus the real
+record in `samples/`.
+
+Current result: **70 tests, all passing**.
 
 ## Build the Windows executable
 
