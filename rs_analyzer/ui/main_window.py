@@ -204,7 +204,9 @@ class MainWindow(QMainWindow):
         logo.setFixedSize(38, 38)
         logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
         logo.setStyleSheet(
-            "background:#0e7490;color:#ffffff;border-radius:11px;"
+            "background:qlineargradient(x1:0,y1:0,x2:1,y2:1,"
+            "stop:0 #16a7c4,stop:1 #0a6f86);"
+            "color:#ffffff;border-radius:12px;"
             "font-size:17pt;font-weight:700;"
         )
         brand_text = QVBoxLayout()
@@ -226,10 +228,13 @@ class MainWindow(QMainWindow):
         lay.addSpacing(10)
 
         nav_host = QWidget(sidebar)
-        nav_host.setStyleSheet("background:transparent;")
+        # Scoped to the host: an untyped rule would cascade into the buttons
+        # and erase their hover/checked fills.
+        nav_host.setObjectName("NavHost")
+        nav_host.setStyleSheet("QWidget#NavHost{background:transparent;}")
         nav_lay = QVBoxLayout(nav_host)
         nav_lay.setContentsMargins(0, 0, 2, 0)
-        nav_lay.setSpacing(5)
+        nav_lay.setSpacing(2)
         self.nav_buttons: dict[str, QPushButton] = {}
         self.nav_group = QButtonGroup(self)
         self.nav_group.setExclusive(True)
@@ -251,9 +256,10 @@ class MainWindow(QMainWindow):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setStyleSheet(
             "QScrollArea{background:transparent;border:none;}"
-            "QScrollBar:vertical{width:6px;background:transparent;}"
-            "QScrollBar::handle:vertical{background:#2b4763;border-radius:3px;}"
+            "QScrollBar:vertical{width:4px;background:transparent;border:none;}"
+            "QScrollBar::handle:vertical{background:#18324c;border-radius:2px;}"
         )
+        scroll.viewport().setAutoFillBackground(False)
         scroll.setWidget(nav_host)
         lay.addWidget(scroll, 1)
 
@@ -270,7 +276,7 @@ class MainWindow(QMainWindow):
     def _build_header(self) -> QWidget:
         header = QFrame()
         header.setObjectName("Header")
-        header.setFixedHeight(78)
+        header.setFixedHeight(80)
         lay = QHBoxLayout(header)
         lay.setContentsMargins(26, 12, 26, 12)
         lay.setSpacing(14)
@@ -286,7 +292,7 @@ class MainWindow(QMainWindow):
         lay.addLayout(titles)
         lay.addStretch(1)
 
-        self.status_chip = QLabel("آماده")
+        self.status_chip = QLabel("●  آماده")
         self.status_chip.setObjectName("Chip")
         lay.addWidget(self.status_chip)
 
@@ -462,7 +468,7 @@ class MainWindow(QMainWindow):
         self.navigate("data")
 
     def _set_chip(self, text: str, warn: bool = False) -> None:
-        self.status_chip.setText(text)
+        self.status_chip.setText(f"●  {text}")
         self.status_chip.setObjectName("ChipWarn" if warn else "Chip")
         self.status_chip.style().unpolish(self.status_chip)
         self.status_chip.style().polish(self.status_chip)

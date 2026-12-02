@@ -27,10 +27,10 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 from ..fa import fa, setup_matplotlib  # noqa: E402
 
-GRID_COLOR = "#e8eef5"
-AXIS_COLOR = "#c9d5e2"
+GRID_COLOR = "#edf2f8"
+AXIS_COLOR = "#d3dee9"
 TICK_COLOR = "#5b6b80"
-TITLE_COLOR = "#12263f"
+TITLE_COLOR = "#66768b"
 
 setup_matplotlib()
 
@@ -84,7 +84,7 @@ class ChartCanvas(FigureCanvasQTAgg):
         self._series.clear()
         self._cursor = None
         self.ax.set_facecolor("#ffffff")
-        self.ax.grid(True, color=GRID_COLOR, linewidth=0.9)
+        self.ax.grid(True, color=GRID_COLOR, linewidth=0.8, linestyle="-")
         self.ax.set_axisbelow(True)
         for side in ("top", "right"):
             self.ax.spines[side].set_visible(False)
@@ -152,10 +152,12 @@ class ChartCanvas(FigureCanvasQTAgg):
                 fontsize=8.5,
                 frameon=True,
                 facecolor="#ffffff",
-                edgecolor="none",
+                edgecolor="#e6ecf4",
                 framealpha=1.0,
                 loc="best",
-                handlelength=1.6,
+                handlelength=1.7,
+                borderpad=0.6,
+                labelspacing=0.5,
             )
             if legend_obj is not None:
                 legend_obj.set_draggable(True)
@@ -266,13 +268,13 @@ class ChartPanel(QWidget):
         self.toolbar.setStyleSheet(
             "QToolBar{background:transparent;border:none;padding:0px;}"
             "QToolButton{background:transparent;border:none;border-radius:5px;padding:3px;}"
-            "QToolButton:hover{background:#eef4f9;}"
+            "QToolButton:hover{background:#eef4f9;border-radius:6px;}"
         )
         # matplotlib's toolbar icons are white; tint them to the light theme or
         # they vanish on the white card.
         for action in self.toolbar.actions():
             if not action.icon().isNull():
-                action.setIcon(_tinted_icon(action.icon(), "#5b6b80"))
+                action.setIcon(_tinted_icon(action.icon(), "#607089"))
 
         layout.addWidget(self.title_label)
         layout.addWidget(self.toolbar)

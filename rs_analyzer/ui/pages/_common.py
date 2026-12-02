@@ -50,7 +50,10 @@ def card_body(
         area.setStyleSheet("QScrollArea{background:transparent;border:none;}")
         area.viewport().setAutoFillBackground(False)
         host = QWidget()
-        host.setStyleSheet("background:transparent;")
+        # Transparent host, but the rule is scoped to this widget: an untyped
+        # rule here would cascade into every child and erase its background.
+        host.setObjectName("CardScrollHost")
+        host.setStyleSheet("QWidget#CardScrollHost{background:transparent;}")
         lay = QVBoxLayout(host)
         area.setWidget(host)
         outer.addWidget(area)

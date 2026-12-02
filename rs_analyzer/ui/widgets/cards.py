@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 
 
 class StatCard(QFrame):
-    """A KPI card: coloured edge, title, big value and unit."""
+    """A KPI card: muted title, a big value tinted with ``color`` and a unit."""
 
     def __init__(
         self,
@@ -29,17 +29,8 @@ class StatCard(QFrame):
         self.setMinimumHeight(88)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
-        outer = QHBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
-
-        edge = QFrame(self)
-        edge.setFixedWidth(4)
-        edge.setStyleSheet(f"background:{color};border:none;border-radius:2px;")
-        outer.addWidget(edge)
-
-        inner = QVBoxLayout()
-        inner.setContentsMargins(14, 11, 14, 11)
+        inner = QVBoxLayout(self)
+        inner.setContentsMargins(16, 12, 16, 12)
         inner.setSpacing(3)
 
         self.title_label = QLabel(title, self)
@@ -50,6 +41,12 @@ class StatCard(QFrame):
         value_row.setSpacing(5)
         self.value_label = QLabel("—", self)
         self.value_label.setObjectName("CardValue")
+        self.value_label.setStyleSheet(f"color:{color};background:transparent;")
+        # Hug the number so the unit stays next to it instead of drifting to
+        # the far edge of the card when the row has spare width.
+        self.value_label.setSizePolicy(
+            QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred
+        )
         self.unit_label = QLabel(unit, self)
         self.unit_label.setObjectName("CardUnit")
         value_row.addWidget(self.value_label)
@@ -58,7 +55,6 @@ class StatCard(QFrame):
 
         inner.addWidget(self.title_label)
         inner.addLayout(value_row)
-        outer.addLayout(inner, 1)
 
         self.hint_label = QLabel("", self)
         self.hint_label.setObjectName("Hint")
