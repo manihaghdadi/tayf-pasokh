@@ -97,7 +97,7 @@ class DashboardPage(QWidget):
         bottom.addWidget(chart_card, 1)
         root.addLayout(bottom, 1)
 
-        self.rows["method"].set_value("Newmark-β")
+        self.rows["method"].set_value("Nigam–Jennings (دقیق)")
         self.rows["damping"].set_value("—")
         self.rows["range"].set_value("—")
         self.chart.empty_message("برای نمایش نمودار، رکوردی وارد کنید یا داده نمونه را بارگذاری کنید.")

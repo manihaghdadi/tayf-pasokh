@@ -25,7 +25,7 @@ class GuiSmokeTest(unittest.TestCase):
 
     def test_end_to_end_flow(self):
         window = MainWindow()
-        self.assertEqual(window.stack.count(), 6)
+        self.assertEqual(window.stack.count(), len(window.pages))
 
         motion, settings, _warnings = window.data_page.collect()
         settings.damping_percent = (0.0, 5.0)
@@ -39,7 +39,8 @@ class GuiSmokeTest(unittest.TestCase):
         self.assertEqual(window.results.model.rowCount(), 80)
         self.assertEqual(len(window.charts.panels["psa"].canvas._series), 2)
         self.assertEqual(
-            set(window.charts.chart_images()), {"motion", "psa", "psv", "sd"}
+            set(window.charts.chart_images()),
+            {"motion", "psa", "psv", "sd", "psa_sa", "psv_sv"},
         )
         self.assertFalse(window.grab().isNull())
 
@@ -65,6 +66,51 @@ class GuiSmokeTest(unittest.TestCase):
         window.results.search_edit.setText("0.0500")
         self.assertLessEqual(window.results.proxy.rowCount(), 80)
 
+        window.close()
+
+    def test_earthquake_pages(self):
+        from rs_analyzer.core.engine import AnalysisSettings, run_analysis
+        from rs_analyzer.core.motion import synthetic_motion
+
+        window = MainWindow()
+        motion = synthetic_motion(duration=6.0, dt=0.02, seed=21)
+
+        window.record.set_motion(motion)
+        window.record.filter_on.setChecked(True)
+        window.record.low_edit.setText("0.2")
+        window.record.high_edit.setText("8")
+        corrected = window.record.apply()
+        self.assertIsNotNone(corrected)
+        self.assertEqual(window.record.summary_table.rowCount(), 8)
+
+        window.navigate("harmonic")
+        window.harmonic.load_example()
+        self.assertIsNotNone(window.harmonic._result)
+        self.assertGreater(window.harmonic._result.peak_u, 0.0)
+
+        window.navigate("duhamel")
+        window.duhamel.compute()
+        self.assertIsNotNone(window.duhamel._duhamel)
+        self.assertGreater(window.duhamel.table.rowCount(), 10)
+
+        settings = AnalysisSettings(
+            dt=motion.dt,
+            damping_percent=(5.0,),
+            t_min=0.05,
+            t_max=2.0,
+            n_points=30,
+        )
+        result = run_analysis(motion, settings)
+        window._on_analysis_done(result)
+
+        window.navigate("timehistory")
+        self.assertIsNotNone(window.time_history._response)
+        window.navigate("fourier")
+        self.assertIsNotNone(window.fourier._spectrum)
+        window.navigate("design")
+        window.design.compute_design()
+        self.assertIsNotNone(window.design._design)
+        self.assertFalse(window.grab().isNull())
         window.close()
 
 

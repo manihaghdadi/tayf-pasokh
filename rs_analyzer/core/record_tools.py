@@ -1,0 +1,321 @@
+"""Record input tools: PEER NGA AT2, unit handling, correction and filtering.
+
+Everything here works on :class:`~rs_analyzer.core.engine.MotionData` and never
+mutates the input object: each helper returns a new record.
+
+Methods that are *not* implemented here are stated as such in the UI and the
+report: the PEER baseline-correction polynomial is not applied (only mean
+removal, linear detrending and a zero-phase Butterworth-magnitude filter).
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterable, Sequence
+
+import numpy as np
+
+from .engine import G, MotionData
+from .motion import parse_number
+
+UNITS = ("g", "m/s2", "cm/s2")
+_UNIT_FACTOR_TO_G = {
+    "g": 1.0,
+    "m/s2": 1.0 / G,
+    "m/s²": 1.0 / G,
+    "cm/s2": 1.0 / (100.0 * G),
+    "cm/s²": 1.0 / (100.0 * G),
+    "gal": 1.0 / (100.0 * G),
+}
+
+_NPTS_RE = re.compile(r"NPTS\s*=\s*(\d+)", re.IGNORECASE)
+_DT_RE = re.compile(r"DT\s*=\s*([-+]?\d*\.?\d+(?:[eEdD][-+]?\d+)?)", re.IGNORECASE)
+_FLOAT_RE = re.compile(
+    r"[-+]?(?:\d+\.\d*|\.\d+|\d+)(?:[eEdD][-+]?\d+)?"
+)
+
+
+def acceleration_to_g(values: Sequence[float], unit: str) -> np.ndarray:
+    """Convert an acceleration column of ``unit`` to units of g."""
+    key = (unit or "g").strip().lower().replace(" ", "")
+    if key not in _UNIT_FACTOR_TO_G:
+        raise ValueError(
+            f"واحد شتاب «{unit}» پشتیبانی نمی‌شود؛ یکی از g، m/s² یا cm/s² را انتخاب کنید."
+        )
+    return np.asarray(values, dtype=float) * _UNIT_FACTOR_TO_G[key]
+
+
+def acceleration_from_g(values: Sequence[float], unit: str) -> np.ndarray:
+    """Convert values given in g to the requested display unit."""
+    return np.asarray(values, dtype=float) / _UNIT_FACTOR_TO_G[
+        (unit or "g").strip().lower().replace(" ", "")
+    ]
+
+
+def read_at2(path: str | Path, unit_override: str | None = None) -> MotionData:
+    """Read a PEER NGA ``.AT2`` record.
+
+    The header is parsed for ``NPTS``, ``DT`` and the unit line (``UNITS OF
+    G``, ``CM/S^2`` or ``M/S^2``); numbers glued together by the old
+    ``E-format`` (``-.1234E-01-.5678E-02``) are split correctly.
+    """
+    text = Path(path).read_text(encoding="utf-8", errors="replace")
+    lines = text.splitlines()
+    if not lines:
+        raise ValueError("فایل خالی است.")
+
+    npts: int | None = None
+    dt: float | None = None
+    unit = "g"
+    data_start: int | None = None
+
+    for index, line in enumerate(lines):
+        if npts is None:
+            match = _NPTS_RE.search(line)
+            if match:
+                npts = int(match.group(1))
+        if dt is None:
+            match = _DT_RE.search(line)
+            if match:
+                try:
+                    dt = parse_number(match.group(1).replace("D", "E").replace("d", "e"))
+                except ValueError:
+                    dt = None
+        upper = line.upper().replace(" ", "")
+        if "UNITSOF" in upper:
+            if "CM/S" in upper:
+                unit = "cm/s2"
+            elif "M/S" in upper:
+                unit = "m/s2"
+            elif "G" in upper:
+                unit = "g"
+
+        if _is_data_line(line):
+            data_start = index
+            break
+
+    if data_start is None:
+        raise ValueError(
+            "بخش داده عددی در فایل AT2 پیدا نشد. فایل باید شامل خط NPTS/DT و "
+            "سپس ستون اعداد باشد."
+        )
+    if npts is None or dt is None:
+        raise ValueError("فایل AT2 باید شامل NPTS و DT در سرصفحه باشد.")
+    if not (dt > 0):
+        raise ValueError("مقدار DT در فایل معتبر نیست.")
+
+    values: list[float] = []
+    for line in lines[data_start:]:
+        for token in _FLOAT_RE.findall(line):
+            try:
+                values.append(parse_number(token.replace("D", "E").replace("d", "e")))
+            except ValueError:
+                continue
+    if not values:
+        raise ValueError("هیچ مقدار شتابی در فایل خوانده نشد.")
+    if npts is not None and len(values) < npts:
+        raise ValueError(
+            f"فایل {npts} نمونه اعلام کرده اما فقط {len(values)} مقدار دارد."
+        )
+    acc = np.asarray(values[:npts] if npts else values, dtype=float)
+    acc_g = acceleration_to_g(acc, unit_override or unit)
+
+    return MotionData(
+        acc_g=acc_g,
+        dt=float(dt),
+        source=Path(path).name,
+        note=(
+            f"AT2 (PEER NGA)؛ واحد فایل: {unit_override or unit}؛ "
+            f"{acc.size} نمونه"
+        ),
+    )
+
+
+def _looks_numeric(token: str) -> bool:
+    try:
+        parse_number(token.replace("D", "E").replace("d", "e"))
+        return True
+    except ValueError:
+        return False
+
+
+def _is_data_line(line: str) -> bool:
+    """True when the line contains numbers only (E-format may be glued)."""
+    compact = re.sub(r"\s+", "", line)
+    if not compact:
+        return False
+    matches = _FLOAT_RE.findall(compact)
+    return bool(matches) and "".join(matches) == compact
+
+
+# ---------------------------------------------------------------------------
+# Simple corrections
+# ---------------------------------------------------------------------------
+def remove_mean(motion: MotionData) -> MotionData:
+    """Subtract the arithmetic mean of the acceleration."""
+    return _copy(motion, motion.acc_g - float(np.mean(motion.acc_g)), "میانگین حذف شد")
+
+
+def linear_detrend(motion: MotionData) -> MotionData:
+    """Remove the least-squares straight line fitted to the acceleration."""
+    t = motion.time()
+    if motion.n < 2:
+        return _copy(motion, motion.acc_g, "بدون تغییر")
+    slope, intercept = np.polyfit(t, motion.acc_g, 1)
+    return _copy(
+        motion,
+        motion.acc_g - (slope * t + intercept),
+        "روند خطی حذف شد",
+    )
+
+
+def scale_to_pga(motion: MotionData, target_pga_g: float) -> MotionData:
+    """Scale the record so that its PGA equals ``target_pga_g``."""
+    if not (target_pga_g > 0):
+        raise ValueError("PGA هدف باید مثبت باشد.")
+    current = motion.pga_g
+    if current <= 0:
+        raise ValueError("PGA رکورد صفر است و مقیاس‌دهی ممکن نیست.")
+    return _copy(
+        motion,
+        motion.acc_g * (target_pga_g / current),
+        f"به PGA = {target_pga_g:.4f} g مقیاس شد",
+    )
+
+
+def crop_window(motion: MotionData, t_start: float, t_end: float) -> MotionData:
+    """Keep only the samples inside ``[t_start, t_end]``."""
+    t = motion.time()
+    if not (0 <= t_start < t_end <= motion.duration + 1e-9):
+        raise ValueError("بازه برش باید داخل مدت رکورد و آغاز کوچک‌تر از پایان باشد.")
+    mask = (t >= t_start - 1e-12) & (t <= t_end + 1e-12)
+    if mask.sum() < 3:
+        raise ValueError("بازه انتخاب‌شده کمتر از سه نمونه دارد.")
+    keep = np.flatnonzero(mask)
+    first = int(keep[0])
+    acc = motion.acc_g[first : int(keep[-1]) + 1]
+    out = _copy(motion, acc, f"برش {t_start:g} تا {t_end:g} ثانیه")
+    return out
+
+
+def tukey_window(motion: MotionData, ratio: float = 0.05) -> MotionData:
+    """Cosine-taper the first and last ``ratio`` fraction of the record."""
+    if not (0.0 <= ratio < 0.5):
+        raise ValueError("نسبت پنجره باید بین ۰ و ۰٫۵ باشد.")
+    n = motion.n
+    win = np.ones(n)
+    edge = int(round(n * ratio))
+    if edge > 1:
+        ramp = 0.5 * (1.0 - np.cos(np.linspace(0.0, math.pi, edge)))
+        win[:edge] = ramp
+        win[-edge:] = ramp[::-1]
+    return _copy(motion, motion.acc_g * win, f"پنجره کسینوسی {ratio:.0%}")
+
+
+def _copy(motion: MotionData, acc: np.ndarray, note: str) -> MotionData:
+    return MotionData(
+        acc_g=np.asarray(acc, dtype=float),
+        dt=motion.dt,
+        source=motion.source,
+        note=f"{motion.note} | {note}".strip(" |"),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Zero-phase Butterworth-magnitude filter (FFT based)
+# ---------------------------------------------------------------------------
+def butterworth_magnitude(
+    freqs: np.ndarray,
+    low: float | None,
+    high: float | None,
+    order: int = 4,
+) -> np.ndarray:
+    """Magnitude of a Butterworth band-pass (zero phase).
+
+    ``|H(f)| = HP(f) * LP(f)`` with
+
+        HP = 1 / sqrt(1 + (low/f)^(2n)),   LP = 1 / sqrt(1 + (f/high)^(2n))
+    """
+    f = np.abs(np.asarray(freqs, dtype=float))
+    n = max(1, int(order))
+    mag = np.ones_like(f)
+    tiny = 1e-12
+    if low is not None and low > 0:
+        ratio = np.where(f > 0, low / np.maximum(f, tiny), np.inf)
+        mag = mag / np.sqrt(1.0 + ratio ** (2 * n))
+    if high is not None and high > 0:
+        ratio = f / high
+        mag = mag / np.sqrt(1.0 + ratio ** (2 * n))
+    return mag
+
+
+def filter_motion(
+    motion: MotionData,
+    low: float | None = None,
+    high: float | None = None,
+    order: int = 4,
+) -> MotionData:
+    """Apply a zero-phase Butterworth-magnitude band-pass in the frequency domain.
+
+    The filter is non-causal (the same magnitude a forward-backward
+    ``filtfilt`` Butterworth has), so no phase shift is introduced.  Frequencies
+    are in Hz; ``low``/``high`` may be ``None`` for a one-sided filter.
+    """
+    nyquist = 0.5 / motion.dt
+    if low is not None and not (0 < low < nyquist):
+        raise ValueError(f"فرکانس پایین باید بین ۰ و {nyquist:.3g} هرتز باشد.")
+    if high is not None and not (0 < high < nyquist):
+        raise ValueError(f"فرکانس بالا باید بین ۰ و {nyquist:.3g} هرتز باشد.")
+    if low is not None and high is not None and not (low < high):
+        raise ValueError("فرکانس پایین باید کوچک‌تر از فرکانس بالا باشد.")
+    if low is None and high is None:
+        raise ValueError("حداقل یکی از فرکانس‌های پایین یا بالا لازم است.")
+
+    n = motion.n
+    spectrum = np.fft.rfft(motion.acc_g)
+    freqs = np.fft.rfftfreq(n, motion.dt)
+    spectrum *= butterworth_magnitude(freqs, low, high, order)
+    filtered = np.fft.irfft(spectrum, n=n)
+
+    label = "فیلتر "
+    if low is not None and high is not None:
+        label += f"میان‌گذر {low:g}–{high:g} هرتز"
+    elif low is not None:
+        label += f"بالاگذر {low:g} هرتز"
+    else:
+        label += f"پایین‌گذر {high:g} هرتز"
+    return _copy(motion, filtered, f"{label} (مرتبه {order}، صفر فاز)")
+
+
+# ---------------------------------------------------------------------------
+# Summary of one record
+# ---------------------------------------------------------------------------
+@dataclass
+class RecordSummary:
+    unit: str
+    pga_g: float
+    pgv_ms: float
+    pgd_m: float
+    arias: float
+    duration_595: float
+    mean_g: float
+    last_g: float
+
+    @classmethod
+    def of(cls, motion: MotionData, unit: str = "g") -> "RecordSummary":
+        from .engine import ground_motion_metrics
+
+        m = ground_motion_metrics(motion)
+        return cls(
+            unit=unit,
+            pga_g=m["pga_g"],
+            pgv_ms=m["pgv"],
+            pgd_m=m["pgd"],
+            arias=m["arias"],
+            duration_595=m["duration_595"],
+            mean_g=float(np.mean(motion.acc_g)),
+            last_g=float(motion.acc_g[-1]),
+        )

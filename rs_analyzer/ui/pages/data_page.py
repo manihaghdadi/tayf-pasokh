@@ -106,7 +106,7 @@ class DataPage(QWidget):
         sep.setStyleSheet("background:#eef3f8;max-height:1px;border:none;")
         lay.addWidget(sep)
 
-        method = QLabel("روش: Newmark-β با شتاب متوسط (β=0.25، γ=0.5)", card)
+        method = QLabel("روش: حل دقیق Nigam–Jennings با ۶۴ نمونه در هر دوره", card)
         method.setObjectName("Hint")
         method.setWordWrap(True)
         lay.addWidget(method)
@@ -340,6 +340,17 @@ class DataPage(QWidget):
             f"فایل «{Path(path).name}» بارگذاری شد | {motion.n} نمونه | dt = {motion.dt:g} s"
         )
         return True
+
+    def load_motion(self, motion: MotionData) -> None:
+        """Accept a record prepared on another page (e.g. the record tools)."""
+        self._source = motion.source
+        self._note = motion.note
+        self.dt_edit.setText(f"{motion.dt:.8g}")
+        self.editor.setPlainText(format_acc_text(motion.acc_g))
+        self.preview()
+        self.status_message.emit(
+            f"رکورد «{motion.source}» برای تحلیل تنظیم شد | {motion.n} نمونه"
+        )
 
     def load_sample(self) -> None:
         motion = synthetic_motion(duration=20.0, dt=0.01, seed=1404)

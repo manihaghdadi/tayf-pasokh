@@ -2,12 +2,19 @@
 
 Method
 ------
-Newmark-beta time integration of the equation of motion
+The spectrum solver uses the **exact** solution of the equation of motion for
+a load that varies linearly between the record samples (Nigam & Jennings,
+1969, *Earthquake Engineering and Structural Dynamics*; also Chopra, "Dynamics
+of Structures", ch. 5).  For each period the record is resampled so that at
+least ``points_per_period`` samples fall inside one period; resampling a
+piecewise-linear record reproduces exactly the same load function, so the
+extra samples only refine where the peak of the response is located.
 
     u'' + 2*zeta*w*u' + w^2*u = -a_g(t)        (unit mass)
 
-with constant average acceleration (beta = 1/4, gamma = 1/2), which is
-unconditionally stable for linear systems.  All quantities are relative
+``newmark_beta`` is kept as an independent integrator (constant average
+acceleration, beta = 1/4, gamma = 1/2) for the comparison pages and as the
+reference used by the test suite.  All quantities are relative
 displacements/velocities unless stated otherwise; the absolute acceleration
 is a_rel + a_g.
 
@@ -20,13 +27,16 @@ from __future__ import annotations
 import math
 import time
 from dataclasses import dataclass, field
-from typing import Callable, Iterable, Sequence
+from typing import Callable, Sequence
 
 import numpy as np
 
 G = 9.80665                 # standard gravity, m/s^2
 BETA = 0.25                 # Newmark average-acceleration coefficient
 GAMMA = 0.5
+
+POINTS_PER_PERIOD = 64      # exact-solver resampling target
+MAX_REFINEMENT = 64         # upper bound of the sub-sampling factor
 
 ProgressFn = Callable[[int, str], None]
 CancelFn = Callable[[], bool]
@@ -86,6 +96,9 @@ class SdofResponse:
     a_abs: np.ndarray      # absolute acceleration, m/s^2
 
 
+# ---------------------------------------------------------------------------
+# Newmark-beta (independent reference integrator)
+# ---------------------------------------------------------------------------
 def newmark_beta(
     acc_ms2: np.ndarray,
     dt: float,
@@ -163,6 +176,196 @@ def newmark_beta(
     )
 
 
+# ---------------------------------------------------------------------------
+# Exact (Nigam-Jennings) solver, vectorised over many oscillators
+# ---------------------------------------------------------------------------
+def _exact_matrices(
+    dt: float, omega: np.ndarray, damping: np.ndarray
+) -> tuple[np.ndarray, ...]:
+    """State-transition and load coefficients for a linear load per step.
+
+    For ``u'' + 2*zeta*w*u' + w^2*u = p`` with ``p`` linear on one step::
+
+        u_{i+1} = A11 u_i + A12 v_i + B11 p_i + B12 p_{i+1}
+        v_{i+1} = A21 u_i + A22 v_i + B21 p_i + B22 p_{i+1}
+
+    ``omega`` and ``damping`` are arrays broadcast against each other.
+    """
+    a = damping * omega
+    root = np.sqrt(np.maximum(1.0 - damping * damping, 1e-14))
+    b = omega * root
+    angle = b * dt
+    eb = np.exp(-a * dt)
+    cos_a = np.cos(angle)
+    sin_a = np.sin(angle)
+
+    small = angle < 1e-7
+    safe_b = np.where(small, 1.0, b)
+    sin_over_b = np.where(small, dt - angle * angle * dt / 6.0, sin_a / safe_b)
+    a_over_b_sin = np.where(small, a * dt, (a / safe_b) * sin_a)
+    w2_over_b_sin = np.where(
+        small, omega * omega * dt, (omega * omega / safe_b) * sin_a
+    )
+
+    a11 = eb * (cos_a + a_over_b_sin)
+    a12 = eb * sin_over_b
+    a21 = -eb * w2_over_b_sin
+    a22 = eb * (cos_a - a_over_b_sin)
+
+    w2 = omega * omega
+    c2 = 1.0 / w2
+    c3 = -2.0 * damping / (w2 * omega)
+
+    term_u = ((1.0 - a11) * c3 - a12 * c2) / dt
+    b11 = -a11 * c2 - term_u
+    b12 = c2 + term_u
+
+    term_v = (c2 - a21 * c3 - a22 * c2) / dt
+    b21 = -a21 * c2 - term_v
+    b22 = term_v
+    return a11, a12, a21, a22, b11, b12, b21, b22
+
+
+def exact_sdof_response(
+    acc_ms2: np.ndarray,
+    dt: float,
+    period: float,
+    damping: float,
+    u0: float = 0.0,
+    v0: float = 0.0,
+    points_per_period: int = POINTS_PER_PERIOD,
+) -> SdofResponse:
+    """Exact response history of one oscillator (piecewise-linear ground motion).
+
+    The returned history is sampled on the refined grid used internally
+    (``dt / factor``), so the peak values are resolved even for periods close
+    to the record step.
+    """
+    if not (period > 0):
+        raise ValueError("دوره تناوب باید مثبت باشد.")
+    if not (0.0 <= damping < 1.0):
+        raise ValueError("نسبت میرایی باید در بازه ۰ تا ۱ باشد.")
+    if not (dt > 0):
+        raise ValueError("گام زمانی باید بزرگ‌تر از صفر باشد.")
+    ag = np.asarray(acc_ms2, dtype=float).ravel()
+    if ag.size < 2:
+        raise ValueError("برای تحلیل حداقل دو نمونه لازم است.")
+    points = max(1, int(points_per_period))
+    factor = max(1, min(MAX_REFINEMENT, int(np.ceil(points * dt / period))))
+    load = _refine_load(ag, dt, factor)
+    dt_eff = dt / factor
+
+    w = 2.0 * math.pi / period
+    mats = _exact_matrices(
+        dt_eff, np.asarray([[w]]), np.asarray([[float(damping)]])
+    )
+    a11, a12, a21, a22, b11, b12, b21, b22 = (
+        float(np.ravel(m)[0]) for m in mats
+    )
+    n = load.size
+    p = -load
+    u = np.empty(n)
+    v = np.empty(n)
+    a_abs = np.empty(n)
+    w2 = w * w
+    c = 2.0 * damping * w
+    u[0] = float(u0)
+    v[0] = float(v0)
+    a_abs[0] = -(w2 * u[0] + c * v[0])
+    p_list = p.tolist()
+    for i in range(n - 1):
+        pi = p_list[i]
+        pn = p_list[i + 1]
+        u_new = a11 * u[i] + a12 * v[i] + b11 * pi + b12 * pn
+        v_new = a21 * u[i] + a22 * v[i] + b21 * pi + b22 * pn
+        u[i + 1] = u_new
+        v[i + 1] = v_new
+        a_abs[i + 1] = -(w2 * u_new + c * v_new)
+    return SdofResponse(
+        period=float(period),
+        damping=float(damping),
+        time=np.arange(n, dtype=float) * dt_eff,
+        u=u,
+        v=v,
+        a_rel=a_abs - load,
+        a_abs=a_abs,
+    )
+
+
+def _refine_load(ag: np.ndarray, dt: float, factor: int) -> np.ndarray:
+    """Sample the piecewise-linear record on a grid ``dt / factor``.
+
+    Linear interpolation of a piecewise-linear function reproduces the same
+    function exactly; it only adds evaluation points.
+    """
+    if factor <= 1:
+        return ag
+    n = ag.size
+    t_old = np.arange(n, dtype=float) * dt
+    count = (n - 1) * factor + 1
+    t_new = np.arange(count, dtype=float) * (dt / factor)
+    return np.interp(t_new, t_old, ag)
+
+
+def _exact_peaks(
+    load: np.ndarray,
+    dt_eff: float,
+    omega: np.ndarray,
+    zeta: np.ndarray,
+    cancel: CancelFn | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Peak |u|, |v| and |a_abs| of many oscillators sharing one load grid.
+
+    ``omega`` and ``zeta`` broadcast against each other, so a block of periods
+    times a block of damping ratios is integrated in a single numpy pass.
+    """
+    mats = _exact_matrices(dt_eff, omega, zeta)
+    a11, a12, a21, a22, b11, b12, b21, b22 = mats
+    p = -np.asarray(load, dtype=float)
+    n = p.size
+    shape = a11.shape
+    u = np.zeros(shape, dtype=float)
+    v = np.zeros(shape, dtype=float)
+    w2 = omega * omega
+    c = 2.0 * zeta * omega
+
+    peak_u2 = np.zeros(shape, dtype=float)
+    peak_v2 = np.zeros(shape, dtype=float)
+    peak_a2 = np.zeros(shape, dtype=float)
+    p_list = p.tolist()
+    for i in range(n - 1):
+        if cancel is not None and (i & 255) == 0 and cancel():
+            raise AnalysisCancelled("تحلیل توسط کاربر لغو شد.")
+        pi = p_list[i]
+        pn = p_list[i + 1]
+        u_new = a11 * u
+        u_new += a12 * v
+        u_new += b11 * pi
+        u_new += b12 * pn
+        v_new = a21 * u
+        v_new += a22 * v
+        v_new += b21 * pi
+        v_new += b22 * pn
+        u, v = u_new, v_new
+        np.maximum(peak_u2, u * u, out=peak_u2)
+        np.maximum(peak_v2, v * v, out=peak_v2)
+        acc = -(w2 * u + c * v)
+        np.maximum(peak_a2, acc * acc, out=peak_a2)
+    return np.sqrt(peak_u2), np.sqrt(peak_v2), np.sqrt(peak_a2)
+
+
+def _subsample_factors(
+    periods: np.ndarray,
+    dt: float,
+    points_per_period: int = POINTS_PER_PERIOD,
+) -> np.ndarray:
+    """Smallest power-of-two refinement that gives >= points per period."""
+    need = np.ceil(points_per_period * dt / periods)
+    need = np.clip(need, 1.0, float(MAX_REFINEMENT))
+    power = np.ceil(np.log2(need))
+    return (2.0 ** power).astype(int)
+
+
 @dataclass
 class SpectrumResult:
     """Response spectrum for a single damping ratio."""
@@ -174,10 +377,25 @@ class SpectrumResult:
     psa: np.ndarray                # pseudo spectral acceleration, m/s^2 (= w^2 * Sd)
     v_rel_peak: np.ndarray         # peak relative velocity from the time history, m/s
     a_abs_peak: np.ndarray         # peak absolute acceleration from the time history, m/s^2
+    method: str = "exact"
 
     @property
     def psa_g(self) -> np.ndarray:
         return self.psa / G
+
+    @property
+    def sv(self) -> np.ndarray:
+        """True (non-pseudo) spectral velocity: max |u_dot|."""
+        return self.v_rel_peak
+
+    @property
+    def sa(self) -> np.ndarray:
+        """True (non-pseudo) spectral acceleration: max |u_ddot + a_g|, m/s^2."""
+        return self.a_abs_peak
+
+    @property
+    def sa_g(self) -> np.ndarray:
+        return self.a_abs_peak / G
 
     @property
     def damping_percent(self) -> float:
@@ -187,6 +405,75 @@ class SpectrumResult:
         return int(np.argmax(self.psa_g))
 
 
+def exact_spectrum_multi(
+    acc_ms2: np.ndarray,
+    dt: float,
+    periods: Sequence[float],
+    dampings: Sequence[float],
+    points_per_period: int = POINTS_PER_PERIOD,
+    progress: Callable[[int, int], None] | None = None,
+    cancel: CancelFn | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Peak response for every (period, damping) pair in one exact sweep.
+
+    Returns arrays of shape ``(len(periods), len(dampings))`` for Sd, peak
+    relative velocity and peak absolute acceleration.
+    """
+    per = np.asarray(periods, dtype=float).ravel()
+    zetas = np.asarray(dampings, dtype=float).ravel()
+    ag = np.asarray(acc_ms2, dtype=float).ravel()
+    if zetas.size == 0:
+        raise ValueError("حداقل یک نسبت میرایی لازم است.")
+    factors = _subsample_factors(per, dt, points_per_period)
+
+    sd = np.empty((per.size, zetas.size))
+    vpk = np.empty((per.size, zetas.size))
+    apk = np.empty((per.size, zetas.size))
+
+    unique = np.unique(factors)
+    done = 0
+    for factor in unique:
+        if cancel is not None and cancel():
+            raise AnalysisCancelled("تحلیل توسط کاربر لغو شد.")
+        mask = factors == factor
+        subset = per[mask]
+        load = _refine_load(ag, dt, int(factor))
+        omega = (2.0 * np.pi / subset).reshape(-1, 1)
+        zeta = zetas.reshape(1, -1)
+        u_peak, v_peak, a_peak = _exact_peaks(
+            load, dt / factor, omega, zeta, cancel=cancel
+        )
+        sd[mask, :] = u_peak
+        vpk[mask, :] = v_peak
+        apk[mask, :] = a_peak
+        done += int(mask.sum())
+        if progress is not None:
+            progress(done, per.size)
+    return sd, vpk, apk
+
+
+def exact_spectrum(
+    acc_ms2: np.ndarray,
+    dt: float,
+    periods: Sequence[float],
+    damping: float,
+    points_per_period: int = POINTS_PER_PERIOD,
+    progress: Callable[[int, int], None] | None = None,
+    cancel: CancelFn | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Peak response of many periods for a single damping ratio."""
+    sd, vpk, apk = exact_spectrum_multi(
+        acc_ms2,
+        dt,
+        periods,
+        [damping],
+        points_per_period=points_per_period,
+        progress=progress,
+        cancel=cancel,
+    )
+    return sd[:, 0], vpk[:, 0], apk[:, 0]
+
+
 def response_spectrum(
     acc_ms2: np.ndarray,
     dt: float,
@@ -194,25 +481,40 @@ def response_spectrum(
     damping: float,
     progress: Callable[[int, int], None] | None = None,
     cancel: CancelFn | None = None,
+    method: str = "exact",
+    points_per_period: int = POINTS_PER_PERIOD,
 ) -> SpectrumResult:
     """Compute Sd / PSV / PSA for every period in ``periods``."""
     per = np.asarray(periods, dtype=float).ravel()
     m = per.size
     if m == 0:
         raise ValueError("فهرست دوره‌های تناوب خالی است.")
-    sd = np.empty(m)
-    v_rel = np.empty(m)
-    a_abs = np.empty(m)
+    if method not in ("exact", "newmark"):
+        raise ValueError("روش محاسبه باید «exact» یا «newmark» باشد.")
 
-    for j in range(m):
-        if cancel is not None and cancel():
-            raise AnalysisCancelled("تحلیل توسط کاربر لغو شد.")
-        res = newmark_beta(acc_ms2, dt, float(per[j]), damping)
-        sd[j] = float(np.max(np.abs(res.u)))
-        v_rel[j] = float(np.max(np.abs(res.v)))
-        a_abs[j] = float(np.max(np.abs(res.a_abs)))
-        if progress is not None:
-            progress(j + 1, m)
+    if method == "exact":
+        sd, v_rel, a_abs = exact_spectrum(
+            acc_ms2,
+            dt,
+            per,
+            damping,
+            points_per_period=points_per_period,
+            progress=progress,
+            cancel=cancel,
+        )
+    else:
+        sd = np.empty(m)
+        v_rel = np.empty(m)
+        a_abs = np.empty(m)
+        for j in range(m):
+            if cancel is not None and cancel():
+                raise AnalysisCancelled("تحلیل توسط کاربر لغو شد.")
+            res = newmark_beta(acc_ms2, dt, float(per[j]), damping)
+            sd[j] = float(np.max(np.abs(res.u)))
+            v_rel[j] = float(np.max(np.abs(res.v)))
+            a_abs[j] = float(np.max(np.abs(res.a_abs)))
+            if progress is not None:
+                progress(j + 1, m)
 
     w = 2.0 * np.pi / per
     return SpectrumResult(
@@ -223,6 +525,7 @@ def response_spectrum(
         psa=w * w * sd,
         v_rel_peak=v_rel,
         a_abs_peak=a_abs,
+        method=method,
     )
 
 
@@ -230,7 +533,8 @@ def ground_motion_metrics(motion: MotionData) -> dict[str, float]:
     """Peak ground parameters and Arias intensity of the record.
 
     PGV and PGD are obtained by numerical integration of the raw acceleration
-    record.  They are therefore *not* baseline-corrected; see the report.
+    record (trapezoidal rule).  They are therefore *not* baseline-corrected;
+    see the report.
     """
     ag = motion.acc_ms2()
     dt = motion.dt
@@ -279,6 +583,8 @@ class AnalysisSettings:
     t_max: float = 4.0
     n_points: int = 200
     spacing: str = "linear"          # "linear" or "log"
+    method: str = "exact"            # "exact" (Nigam-Jennings) or "newmark"
+    points_per_period: int = POINTS_PER_PERIOD
 
     def periods(self) -> np.ndarray:
         if self.spacing == "log":
@@ -302,12 +608,17 @@ class AnalysisSettings:
             raise ValueError("تعداد نقاط طیف باید حداقل ۵ باشد.")
         if self.spacing not in ("linear", "log"):
             raise ValueError("نوع توزیع دوره‌های تناوب نامعتبر است.")
+        if self.method not in ("exact", "newmark"):
+            raise ValueError("روش محاسبه باید «exact» یا «newmark» باشد.")
+        if not (1 <= int(self.points_per_period) <= 256):
+            raise ValueError("تعداد نمونه در هر دوره باید بین ۱ و ۲۵۶ باشد.")
 
         warnings: list[str] = []
-        if self.t_min < 10.0 * self.dt:
+        if self.t_min < 4.0 * self.dt:
             warnings.append(
-                "حداقل دوره تناوب کمتر از ۱۰ برابر گام زمانی است؛ "
-                "نتایج در نزدیکی این دوره به گام زمانی حساس است."
+                "حداقل دوره تناوب کمتر از چهار برابر گام زمانی رکورد است؛ "
+                "محتوای زمین‌لرزه در این دوره‌ها با نمونه‌برداری رکورد "
+                "قابل تفکیک نیست و بیشینهٔ پاسخ به درون‌یابی وابسته می‌شود."
             )
         if max(self.damping_percent) > 30.0:
             warnings.append(
@@ -385,6 +696,10 @@ class AnalysisResult:
     def total_points(self) -> int:
         return sum(int(s.periods.size) for s in self.spectra)
 
+    @property
+    def method(self) -> str:
+        return self.settings.method
+
 
 def run_analysis(
     motion: MotionData,
@@ -400,29 +715,71 @@ def run_analysis(
 
     spectra: list[SpectrumResult] = []
     total_steps = len(zetas) * periods.size
-    done_steps = 0
+    w = 2.0 * np.pi / periods
 
-    for z_percent in zetas:
-        z = z_percent / 100.0
-
-        def _cb(_done: int, _total: int, start: int = done_steps) -> None:
-            nonlocal done_steps
-            done_steps = start + _done
-            if progress is not None:
-                pct = int(100.0 * done_steps / max(total_steps, 1))
-                index = min(max(_done, 1), periods.size) - 1
-                progress(pct, f"ζ = {z_percent:g}%  |  T = {periods[index]:.3f} s")
-
-        spectra.append(
-            response_spectrum(
-                motion.acc_ms2(),
-                motion.dt,
-                periods,
-                z,
-                progress=_cb,
-                cancel=cancel,
-            )
+    def _make_spectrum(
+        z_percent: float, sd: np.ndarray, v_rel: np.ndarray, a_abs: np.ndarray
+    ) -> SpectrumResult:
+        return SpectrumResult(
+            damping=z_percent / 100.0,
+            periods=periods,
+            sd=sd,
+            psv=w * sd,
+            psa=w * w * sd,
+            v_rel_peak=v_rel,
+            a_abs_peak=a_abs,
+            method=settings.method,
         )
+
+    if settings.method == "exact":
+        def _cb_all(done: int, total: int) -> None:
+            if progress is not None:
+                pct = int(100.0 * done / max(total, 1))
+                progress(pct, f"{done}/{total} دوره × میرایی")
+
+        sd_all, v_all, a_all = exact_spectrum_multi(
+            motion.acc_ms2(),
+            motion.dt,
+            periods,
+            [z / 100.0 for z in zetas],
+            points_per_period=settings.points_per_period,
+            progress=_cb_all,
+            cancel=cancel,
+        )
+        for j, z_percent in enumerate(zetas):
+            spectra.append(
+                _make_spectrum(
+                    z_percent, sd_all[:, j], v_all[:, j], a_all[:, j]
+                )
+            )
+    else:
+        done_steps = 0
+        for z_percent in zetas:
+            z = z_percent / 100.0
+
+            def _cb(
+                _done: int,
+                _total: int,
+                start: int = done_steps,
+                zeta: float = z_percent,
+            ) -> None:
+                nonlocal done_steps
+                done_steps = start + _done
+                if progress is not None:
+                    pct = int(100.0 * done_steps / max(total_steps, 1))
+                    progress(pct, f"ζ = {zeta:g}%  |  {_done}/{_total} دوره")
+
+            spectra.append(
+                response_spectrum(
+                    motion.acc_ms2(),
+                    motion.dt,
+                    periods,
+                    z,
+                    progress=_cb,
+                    cancel=cancel,
+                    method="newmark",
+                )
+            )
 
     if progress is not None:
         progress(100, "پایان محاسبه")

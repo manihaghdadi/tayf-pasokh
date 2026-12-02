@@ -308,7 +308,7 @@ class ExportTest(unittest.TestCase):
             path = export_report_html(self.result, Path(tmp) / "report.html", {})
             html = path.read_text(encoding="utf-8")
         self.assertIn("گزارش تحلیل طیف پاسخ", html)
-        self.assertIn("Newmark", html)
+        self.assertIn("Nigam", html)
 
 
 if __name__ == "__main__":

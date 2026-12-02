@@ -8,6 +8,8 @@ from .engine import (  # noqa: F401
     MotionData,
     PeakValues,
     SpectrumResult,
+    exact_sdof_response,
+    exact_spectrum,
     newmark_beta,
     response_spectrum,
     run_analysis,

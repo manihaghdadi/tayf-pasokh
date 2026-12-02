@@ -52,7 +52,7 @@ jobs:
         run: python -m unittest discover -s tests -v
 
       - name: Build the executable
-        run: pyinstaller --noconfirm --clean --windowed --name TayfPasokh --onedir main.py
+        run: pyinstaller --noconfirm --clean --windowed --name TayfPasokh --onedir --add-data "rs_analyzer/data;rs_analyzer/data" main.py
 
       - name: Verify the build output
         shell: pwsh

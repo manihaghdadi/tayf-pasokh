@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -39,15 +40,27 @@ from .pages import (
     ChartsPage,
     DashboardPage,
     DataPage,
+    DesignPage,
+    DuhamelPage,
     ExplorePage,
+    FourierPage,
+    HarmonicPage,
     HelpPage,
+    RecordPage,
     ResultsPage,
+    TimeHistoryPage,
 )
 from .theme import PALETTE
 
 NAV_ITEMS = [
     ("dashboard", "داشبورد"),
     ("data", "داده و تنظیمات"),
+    ("record", "ورودی و ابزار رکورد"),
+    ("harmonic", "بار هارمونیک"),
+    ("duhamel", "دوهامل و پله‌به‌پله"),
+    ("timehistory", "پاسخ زمانی زلزله"),
+    ("fourier", "طیف فوریه و سه‌گانه"),
+    ("design", "طیف طرح و چند رکورد"),
     ("explore", "کاوش سیستم"),
     ("charts", "نمودارها"),
     ("results", "جدول نتایج"),
@@ -57,6 +70,12 @@ NAV_ITEMS = [
 PAGE_META = {
     "dashboard": ("داشبورد", "نمای کلی رکورد زلزله و نتایج تحلیل طیف پاسخ"),
     "data": ("داده و تنظیمات", "ورود دستی شتاب‌نگاشت یا بارگذاری CSV، میرایی و بازه دوره تناوب"),
+    "record": ("ورودی و ابزار رکورد", "AT2/CSV، واحد، حذف میانگین و روند، فیلتر صفر فاز و برش"),
+    "harmonic": ("بار هارمونیک", "پاسخ ماندگار، گذرا و ضریب بزرگ‌نمایی سیستم یک‌درجه‌آزادی"),
+    "duhamel": ("دوهامل و پله‌به‌پله", "انتگرال دوهامل با انتگرال‌گیری عددی و مقایسه با حل دقیق"),
+    "timehistory": ("پاسخ زمانی زلزله", "پاسخ u، v و a برای دوره و میرایی انتخابی روی رکورد"),
+    "fourier": ("طیف فوریه و سه‌گانه", "فرکانس غالب، هارمونیک‌ها و نمودار D–V–A"),
+    "design": ("طیف طرح و چند رکورد", "طیف سه‌شاخه آیین‌نامه و میانگین رکوردها به تفکیک خاک"),
     "explore": (
         "کاوش سیستم",
         "یک نوسانگر را انتخاب کنید، پاسخ زمانی‌اش را ببینید و روی طیف کلیک کنید",
@@ -181,6 +200,11 @@ class MainWindow(QMainWindow):
         lay.addWidget(ruler)
         lay.addSpacing(10)
 
+        nav_host = QWidget(sidebar)
+        nav_host.setStyleSheet("background:transparent;")
+        nav_lay = QVBoxLayout(nav_host)
+        nav_lay.setContentsMargins(0, 0, 2, 0)
+        nav_lay.setSpacing(5)
         self.nav_buttons: dict[str, QPushButton] = {}
         self.nav_group = QButtonGroup(self)
         self.nav_group.setExclusive(True)
@@ -192,12 +216,23 @@ class MainWindow(QMainWindow):
             btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
             self.nav_group.addButton(btn, index)
             self.nav_buttons[key] = btn
-            lay.addWidget(btn)
+            nav_lay.addWidget(btn)
+        nav_lay.addStretch(1)
         self.nav_group.idClicked.connect(self._on_nav_clicked)
 
-        lay.addStretch(1)
+        scroll = QScrollArea(sidebar)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setStyleSheet(
+            "QScrollArea{background:transparent;border:none;}"
+            "QScrollBar:vertical{width:6px;background:transparent;}"
+            "QScrollBar::handle:vertical{background:#2b4763;border-radius:3px;}"
+        )
+        scroll.setWidget(nav_host)
+        lay.addWidget(scroll, 1)
 
-        method = QLabel("Newmark-β\nβ = 0.25 ، γ = 0.5\nشتاب متوسط")
+        method = QLabel("حل دقیق Nigam–Jennings\nرکورد خطی‌شده بین نمونه‌ها\n۶۴ نمونه در هر دوره")
         method.setObjectName("SidebarFoot")
         method.setAlignment(Qt.AlignmentFlag.AlignRight)
         lay.addWidget(method)
@@ -254,6 +289,12 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.dashboard = DashboardPage(self)
         self.data_page = DataPage(self)
+        self.record = RecordPage(self)
+        self.harmonic = HarmonicPage(self)
+        self.duhamel = DuhamelPage(self)
+        self.time_history = TimeHistoryPage(self)
+        self.fourier = FourierPage(self)
+        self.design = DesignPage(self)
         self.explore = ExplorePage(self)
         self.charts = ChartsPage(self)
         self.results = ResultsPage(self, image_provider=self.charts.chart_images)
@@ -261,6 +302,12 @@ class MainWindow(QMainWindow):
         self.pages: dict[str, QWidget] = {
             "dashboard": self.dashboard,
             "data": self.data_page,
+            "record": self.record,
+            "harmonic": self.harmonic,
+            "duhamel": self.duhamel,
+            "timehistory": self.time_history,
+            "fourier": self.fourier,
+            "design": self.design,
             "explore": self.explore,
             "charts": self.charts,
             "results": self.results,
@@ -352,6 +399,14 @@ class MainWindow(QMainWindow):
         self.data_page.status_message.connect(self._on_status)
         self.charts.status_message.connect(self._on_status)
         self.results.status_message.connect(self._on_status)
+        self.record.status_message.connect(self._on_status)
+        self.harmonic.status_message.connect(self._on_status)
+        self.duhamel.status_message.connect(self._on_status)
+        self.time_history.status_message.connect(self._on_status)
+        self.fourier.status_message.connect(self._on_status)
+        self.design.status_message.connect(self._on_status)
+        self.record.motion_changed.connect(self.data_page.load_motion)
+        self.record.motion_changed.connect(self.navigate_to_data)
 
     # ------------------------------------------------------------------
     # navigation
@@ -374,6 +429,9 @@ class MainWindow(QMainWindow):
 
     def _on_status(self, message: str) -> None:
         self.status_label.setText(message)
+
+    def navigate_to_data(self, *_args) -> None:
+        self.navigate("data")
 
     def _set_chip(self, text: str, warn: bool = False) -> None:
         self.status_chip.setText(text)
@@ -421,6 +479,9 @@ class MainWindow(QMainWindow):
         self.dashboard.set_result(result)
         self.charts.set_result(result)
         self.results.set_result(result)
+        self.time_history.set_result(result)
+        self.fourier.set_result(result)
+        self.design.set_result(result)
         self._set_busy(False)
         self.navigate("charts")
         self._set_chip("تحلیل انجام شد")
@@ -489,8 +550,8 @@ class MainWindow(QMainWindow):
             "<div dir='rtl' style='font-family:Tahoma;font-size:12px;'>"
             "<b>طیف‌پاسخ — تحلیل طیف پاسخ زلزله</b><br>"
             f"نسخه {__version__}<br><br>"
-            "تحلیل پاسخ خطی سیستم یک‌درجه‌آزادی با روش Newmark-β "
-            "(شتاب متوسط) و محاسبه طیف‌های Sd، PSV و PSA.<br><br>"
+            "تحلیل پاسخ خطی سیستم یک‌درجه‌آزادی با حل دقیق Nigam–Jennings "
+            "(بار خطی بین نمونه‌ها، ۶۴ نقطه در هر دوره) و محاسبه طیف‌های Sd، PSV و PSA.<br><br>"
             "برنامه آموزشی است و جایگزین تحلیل آیین‌نامه‌ای نیست."
             "</div>",
         )

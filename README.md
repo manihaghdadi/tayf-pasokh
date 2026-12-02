@@ -1,8 +1,10 @@
 # TayfPasokh — Earthquake Response Spectrum Analyzer
 
 Windows desktop application for linear response analysis of single-degree-of-freedom
-(SDOF) systems and computation of acceleration, velocity and displacement response
-spectra with the **Newmark-β (average acceleration)** method.
+(SDOF) systems: response spectra from the **exact Nigam–Jennings solution** of a
+piecewise-linear ground motion, plus harmonic loading, Duhamel integral, piecewise-exact
+loading, Fourier and tripartite spectra and design/multi-record spectra. The Newmark-β
+integrator is kept as an independent reference and for the system explorer.
 The user interface is Persian and right-to-left; every plot and result is displayed
 inside the application itself.
 
@@ -50,10 +52,37 @@ immediately. The PSA spectrum is drawn at the same damping ratio with a marker o
 selected period; clicking anywhere on the spectrum selects that period and plots its
 response, and clicking the response shows u, v and a at that instant.
 
-**Analysis** — SDOF time-history response with Newmark-β (β = 0.25, γ = 0.5), computing
-Sd, PSV = ωSd, PSA = ω²Sd, peak relative velocity and peak absolute acceleration, plus
-PGA, PGV, PGD, Arias intensity and 5–95% significant duration. Several damping ratios run
-together, on a worker thread with a progress bar and cancellation.
+**Analysis** — exact SDOF response for a piecewise-linear ground motion (Nigam–Jennings),
+computing Sd, PSV = ωSd, PSA = ω²Sd, the true peak relative velocity SV and true peak
+absolute acceleration SA, plus PGA, PGV, PGD, Arias intensity and 5–95 % significant
+duration. Each period is resampled to at least 64 points per period so short periods are
+not limited by the record step; several damping ratios run in one vectorised sweep on a
+worker thread with a progress bar and cancellation.
+
+**Record tools** — read PEER NGA AT2 files (header `NPTS`, `DT`, unit line, glued
+E-format numbers) or CSV, choose the acceleration unit (g, m/s², cm/s²), remove the mean,
+remove a linear trend, apply a zero-phase Butterworth-magnitude band-pass (FFT domain),
+crop in time and scale to a target PGA, with a before/after table and three plots.
+
+**Harmonic loading** — closed-form response to `p₀ sin(Ωt)` and to harmonic base
+acceleration: total/steady/transient response, dynamic factor `R_D(β)`, phase angle, the
+resonance peak `β = √(1−2ζ²)` and the `β = 1, ζ = 0` limit (linear growth, no division by
+zero).
+
+**Duhamel and piecewise-exact** — the Duhamel integral by trapezoidal or Simpson
+quadrature with the running integrals `A(t)`, `B(t)`, and the exact piecewise-linear
+solution (independent of the step size), compared side by side with a step table.
+
+**Earthquake time history and spectra** — response of one period to the record with
+`Sd/PSV/PSA`, peak marker and three-period comparison; PSA vs SA and PSV vs SV charts.
+
+**Fourier and tripartite** — one-sided amplitude spectrum with Hann/rectangular/Hamming/
+Tukey windows and smoothing, dominant frequency and period, plus the D–V–A chart with
+constant-PSA and constant-Sd guide lines.
+
+**Design and multi-record** — the three-branch design spectrum from `SDS`/`SD1`
+(`T₀ = 0.2 SD1/SDS`, `Ts = SD1/SDS`) overlaid on the computed spectra, and the mean and
+mean + 1σ of PGA-normalised spectra grouped by a user-entered soil description.
 
 **Charts** — input acceleration, PSA, PSV and Sd, with matplotlib zoom/pan, value readout
 under the cursor, linear or logarithmic period axis, filtering by damping ratio and PNG
@@ -116,12 +145,20 @@ Equation of motion of a linear oscillator with unit mass:
 ü + 2ζω u̇ + ω² u = −a_g(t)
 ```
 
-Integrated with Newmark-β assuming average acceleration:
+For the response spectrum the load is taken as linear between record samples and the
+equation is solved **exactly** on every interval (Nigam & Jennings, 1969):
 
-- `β = 1/4`, `γ = 1/2` (unconditionally stable for linear systems)
-- Initial conditions: `u₀ = v₀ = 0`
-- Initial acceleration from the equation of motion:
-  `a₀ = −a_g(0) − 2ζω v₀ − ω² u₀`
+```
+u(i+1) = A11 u(i) + A12 v(i) + B11 p(i) + B12 p(i+1)
+v(i+1) = A21 u(i) + A22 v(i) + B21 p(i) + B22 p(i+1)
+```
+
+with `p = −a_g`, `A` built from `exp(−ζωΔt)`, `cos(ω_DΔt)`, `sin(ω_DΔt)` and `B` from the
+ramp term of the load. Each period is evaluated on a grid of at least 64 points per
+period (linear interpolation of a piecewise-linear record reproduces the same function),
+so the peak is resolved even when the period is close to the record step. Initial
+conditions: `u₀ = v₀ = 0`. Newmark-β with average acceleration (`β = 1/4`, `γ = 1/2`) is
+kept as an independent integrator and for the system-explorer response.
 
 Spectral quantities:
 
@@ -148,8 +185,14 @@ checks that the spectrum amplitude drops as damping grows, validates settings pa
 CSV reading, Persian digits and the CSV/Excel/HTML exports, and runs a headless GUI smoke
 test that builds the window, runs an analysis, fills the table and renders the plots.
 
-Current result: **23 tests, all passing** (including the system-explorer page and the
-chart click logic).
+The earthquake modules add: exact spectrum vs a 50× refined Newmark reference at
+dt = 0.02 s for T = 0.04–1.0 s (error < 1 %), unit-consistent AT2/CSV reading, mean and
+trend removal, band-pass attenuation, harmonic response vs RK4 for six `β/ζ` combinations
+(error < 10⁻³), the resonance limit, Duhamel quadrature vs the closed-form ramp, the
+step-size independence of the piecewise-exact solver, Parseval's theorem for the Fourier
+amplitude, and the three-branch design spectrum.
+
+Current result: **50 tests, all passing**.
 
 ## Build the Windows executable
 
@@ -173,24 +216,42 @@ spectrum_app/
 ├── samples/sample_synthetic.csv
 ├── rs_analyzer/
 │   ├── core/                   numerical layer (no UI dependency)
-│   │   ├── engine.py           Newmark-β, response spectra, record properties, settings
+│   │   ├── engine.py           exact Nigam-Jennings + Newmark, spectra, settings
 │   │   ├── motion.py           CSV reading, validation, sample record generation
+│   │   ├── record_tools.py     AT2 reader, units, mean/detrend, zero-phase filter
+│   │   ├── harmonic.py         closed-form harmonic response and R_D(β)
+│   │   ├── duhamel.py          Duhamel integral (trapezoid / Simpson)
+│   │   ├── piecewise_exact.py  exact response for a piecewise-linear force
+│   │   ├── fourier.py          amplitude spectrum and tripartite values
+│   │   ├── design_spectrum.py  three-branch design spectrum, multi-record stats
 │   │   └── export.py           CSV / Excel / HTML report export
+│   ├── data/
+│   │   └── iran_2800_coefficients.json   empty, user-editable template
 │   └── ui/
 │       ├── theme.py            central QSS style and colour palette
 │       ├── fa.py               Persian text shaping for charts
 │       ├── main_window.py      menu, sidebar, header and worker thread
 │       ├── widgets/            stat cards and interactive charts
-│       └── pages/              dashboard, data, explorer, charts, results, help
+│       └── pages/              dashboard, data, record tools, harmonic, Duhamel,
+│                               time history, Fourier, design, explorer, charts,
+│                               results, help
 └── tests/
     ├── test_engine.py          numerical validation and exports
+    ├── test_modules.py         record tools, harmonic, Duhamel, Fourier, design
     └── test_gui_smoke.py       headless GUI smoke test
 ```
 
 ## Explicit limitations
 
 - The analysis is **linear**; non-linear behaviour (yielding, stiffness degradation) is not modelled.
-- **No baseline correction or filtering** is applied to the record, so PGV and PGD are approximate.
+- PGV and PGD are **raw trapezoidal integrations** of the acceleration unless you apply
+  the record tools; the PEER polynomial baseline correction is not implemented.
+- The band-pass filter is a zero-phase Butterworth *magnitude* applied by FFT; it is not
+  a time-domain `filtfilt` and edge effects at the record ends remain.
+- **No comparison against a reference program (e.g. SeismoSignal) has been performed yet.**
+  All validation is against closed-form solutions and an independent RK4 integrator.
+- Standard-2800 coefficients are **not** hardcoded: the JSON file ships empty and the
+  official values must be entered from the code text.
 - Only one horizontal component and one degree of freedom are analysed.
 - The bundled sample data are synthetic, not a real earthquake record.
 - This is an educational tool; it is not a substitute for code-based analysis and design.

@@ -14,7 +14,7 @@ python -m pip install -r requirements.txt pyinstaller
 if errorlevel 1 goto :error
 
 echo [3/4] Building the executable (may take a few minutes)...
-pyinstaller --noconfirm --clean --windowed --name TayfPasokh --onedir main.py
+pyinstaller --noconfirm --clean --windowed --name TayfPasokh --onedir --add-data "rs_analyzer/data;rs_analyzer/data" main.py
 if errorlevel 1 goto :error
 
 echo.

@@ -60,6 +60,8 @@ class ChartsPage(QWidget):
             ("psa", "طیف شتاب PSA", "طیف شتاب شبه‌طیفی PSA"),
             ("psv", "طیف سرعت PSV", "طیف سرعت شبه‌طیفی PSV"),
             ("sd", "طیف جابه‌جایی Sd", "طیف جابه‌جایی Sd"),
+            ("psa_sa", "PSA و SA واقعی", "مقایسه شتاب شبه‌طیفی و شتاب مطلق واقعی"),
+            ("psv_sv", "PSV و SV واقعی", "مقایسه سرعت شبه‌طیفی و سرعت نسبی واقعی"),
         ):
             panel = ChartPanel(self, min_height=300)
             panel.set_title_fa(full_title)
@@ -80,7 +82,7 @@ class ChartsPage(QWidget):
     def _make_formatter(self, key: str):
         if key == "motion":
             return lambda _label, x, y: f"t = {x:.3f} s   |   a = {y:.4f} g"
-        unit = {"psa": "g", "psv": "m/s", "sd": "m"}[key]
+        unit = {"psa": "g", "psv": "m/s", "sd": "m", "psa_sa": "g", "psv_sv": "m/s"}[key]
         return lambda label, x, y: f"T = {x:.3f} s   |   {label}  →  {y:.4f} {unit}"
 
     def _on_hover(self, text: str) -> None:
@@ -158,6 +160,34 @@ class ChartsPage(QWidget):
                     label=f"ζ = {spectrum.damping_percent:g}%",
                     color=PALETTE["chart_series"][j % len(PALETTE["chart_series"])],
                     linewidth=1.7,
+                )
+            canvas.finalize(legend=True, log_x=log_x)
+
+        pairs = (
+            ("psa_sa", "PSA vs SA (g)", "a (g)", lambda s: s.psa_g, lambda s: s.sa_g),
+            ("psv_sv", "PSV vs SV (m/s)", "v (m/s)", lambda s: s.psv, lambda s: s.v_rel_peak),
+        )
+        for key, title, ylabel, pseudo, true in pairs:
+            canvas = self.panels[key].canvas
+            canvas.clear_axes()
+            canvas.set_labels(title, "Period T (s)", ylabel)
+            for spectrum in result.spectra:
+                if selected is not None and abs(spectrum.damping_percent - selected) > 1e-9:
+                    continue
+                canvas.add_series(
+                    spectrum.periods,
+                    pseudo(spectrum),
+                    label=f"شبه‌طیفی ζ={spectrum.damping_percent:g}%",
+                    color=PALETTE["accent"],
+                    linewidth=1.5,
+                )
+                canvas.add_series(
+                    spectrum.periods,
+                    true(spectrum),
+                    label=f"واقعی ζ={spectrum.damping_percent:g}%",
+                    color=PALETTE["warning"],
+                    linewidth=1.1,
+                    linestyle="--",
                 )
             canvas.finalize(legend=True, log_x=log_x)
 
