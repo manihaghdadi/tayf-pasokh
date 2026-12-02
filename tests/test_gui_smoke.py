@@ -73,6 +73,7 @@ class GuiSmokeTest(unittest.TestCase):
         window = MainWindow()
 
         window.navigate("harmonic")
+        self.assertEqual(window.run_button.text(), "محاسبه پاسخ")
         window.trigger_analysis()
         self.assertIs(window.stack.currentWidget(), window.harmonic)
         self.assertIsNotNone(window.harmonic._result)
@@ -85,8 +86,15 @@ class GuiSmokeTest(unittest.TestCase):
         # Pages without their own calculation keep the spectrum-analysis path.
         window.navigate("data")
         self.assertIsNone(window._page_action())
+        self.assertEqual(window.run_button.text(), "اجرای تحلیل")
         window.navigate("charts")
         self.assertIsNone(window._page_action())
+
+        # The design label follows its tab.
+        window.navigate("design")
+        self.assertEqual(window.run_button.text(), "طیف طرح")
+        window.design.tabs.setCurrentIndex(1)
+        self.assertEqual(window.run_button.text(), "میانگین رکوردها")
         window.close()
 
     def test_earthquake_pages(self):

@@ -28,6 +28,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from collections.abc import Callable
+
 from .. import __version__
 from ..core.engine import (
     AnalysisCancelled,
@@ -67,14 +69,18 @@ NAV_ITEMS = [
     ("help", "راهنما و مبانی"),
 ]
 
-PAGE_RUN_HINT = {
-    "record": "همان «اعمال و مقایسه»: تصحیح رکورد و نمایش پیش/پس",
-    "harmonic": "همان «محاسبه پاسخ»: پاسخ هارمونیک روی همین صفحه",
-    "duhamel": "همان «محاسبه و مقایسه»: دوهامل و حل پله‌به‌پله",
-    "timehistory": "همان «محاسبه پاسخ زمانی» برای دوره و میرایی این صفحه",
-    "fourier": "همان «محاسبه طیف فوریه» روی همین صفحه",
-    "design": "طیف طرح، یا میانگین رکوردها در تب «چند رکورد و خاک»",
+# Button label and tooltip of the header action on pages that own a calculation.
+PAGE_RUN_LABEL = {
+    "record": ("اعمال تصحیح", "تصحیح رکورد و مقایسهٔ پیش/پس"),
+    "harmonic": ("محاسبه پاسخ", "پاسخ هارمونیک با پارامترهای همین صفحه"),
+    "duhamel": ("محاسبه دوهامل", "انتگرال دوهامل و مقایسه با حل دقیق"),
+    "timehistory": ("محاسبه پاسخ", "پاسخ زمانی برای دوره و میرایی همین صفحه"),
+    "fourier": ("محاسبه طیف", "طیف فوریه و نمودار سه‌گانه"),
+    "design": ("طیف طرح", "طیف طرح، یا میانگین رکوردها در تب «چند رکورد و خاک»"),
 }
+
+SPECTRUM_RUN_LABEL = "اجرای تحلیل"
+SPECTRUM_RUN_HINT = "اجرای تحلیل طیف پاسخ روی دادهٔ صفحهٔ «داده و تنظیمات»"
 
 PAGE_META = {
     "dashboard": ("داشبورد", "نمای کلی رکورد زلزله و نتایج تحلیل طیف پاسخ"),
@@ -138,6 +144,7 @@ class MainWindow(QMainWindow):
         self.result: AnalysisResult | None = None
         self.worker: AnalysisWorker | None = None
         self.current_key = "dashboard"
+        self._run_label = SPECTRUM_RUN_LABEL
 
         self.setWindowTitle("طیف‌پاسخ — تحلیل طیف پاسخ زلزله")
         self.setMinimumSize(1180, 700)
@@ -145,6 +152,14 @@ class MainWindow(QMainWindow):
         self.setWindowIcon(self._build_icon())
 
         self._build_ui()
+        self._run_actions: dict[str, Callable[[], None]] = {
+            "record": self.record.apply,
+            "harmonic": self.harmonic.compute,
+            "duhamel": self.duhamel.compute,
+            "timehistory": self.time_history.compute,
+            "fourier": self.fourier.compute,
+            "design": self._run_design,
+        }
         self._build_menus()
         self._connect()
         self.navigate("dashboard")
@@ -371,7 +386,7 @@ class MainWindow(QMainWindow):
         file_menu.addAction(act_quit)
 
         analysis_menu = bar.addMenu("تحلیل")
-        act_run = QAction("اجرای تحلیل", self)
+        act_run = QAction("اجرای محاسبهٔ صفحه", self)
         act_run.setShortcut(QKeySequence("F5"))
         act_run.triggered.connect(self.trigger_analysis)
         analysis_menu.addAction(act_run)
@@ -417,6 +432,7 @@ class MainWindow(QMainWindow):
         self.design.status_message.connect(self._on_status)
         self.record.motion_changed.connect(self.data_page.load_motion)
         self.record.motion_changed.connect(self.navigate_to_data)
+        self.design.tabs.currentChanged.connect(self._on_design_tab_changed)
 
     # ------------------------------------------------------------------
     # navigation
@@ -437,11 +453,7 @@ class MainWindow(QMainWindow):
         self.title_label.setText(title)
         self.subtitle_label.setText(subtitle)
         self.current_key = key
-        self.run_button.setToolTip(
-            PAGE_RUN_HINT.get(
-                key, "اجرای تحلیل طیف پاسخ روی دادهٔ صفحهٔ «داده و تنظیمات»"
-            )
-        )
+        self._refresh_run_button()
 
     def _on_status(self, message: str) -> None:
         self.status_label.setText(message)
@@ -458,29 +470,37 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # analysis
     # ------------------------------------------------------------------
-    def _page_action(self):
+    def _run_design(self) -> None:
+        if self.design.tabs.currentIndex() == 1:
+            self.design.compute_multi()
+        else:
+            self.design.compute_design()
+
+    def _page_action(self) -> Callable[[], None] | None:
         """The calculation the header button runs on the current page.
 
-        Pages that own a calculation (harmonic, Duhamel, ...) keep their own
-        inputs and charts; running the global spectrum here would analyse the
-        data page instead and jump away, which is not what the button says.
+        Pages that own a calculation keep their own inputs and charts; running
+        the global spectrum there would analyse the data page instead and jump
+        away, which is not what the button says.
         """
-        key = self.current_key
-        if key == "record":
-            return self.record.apply
-        if key == "harmonic":
-            return self.harmonic.compute
-        if key == "duhamel":
-            return self.duhamel.compute
-        if key == "timehistory":
-            return self.time_history.compute
-        if key == "fourier":
-            return self.fourier.compute
-        if key == "design":
-            if self.design.tabs.currentIndex() == 1:
-                return self.design.compute_multi
-            return self.design.compute_design
-        return None
+        return self._run_actions.get(self.current_key)
+
+    def _refresh_run_button(self) -> None:
+        """Name the header action after what it will actually compute."""
+        if self.current_key in self._run_actions:
+            label, tooltip = PAGE_RUN_LABEL[self.current_key]
+            if self.current_key == "design" and self.design.tabs.currentIndex() == 1:
+                label = "میانگین رکوردها"
+        else:
+            label, tooltip = SPECTRUM_RUN_LABEL, SPECTRUM_RUN_HINT
+        self._run_label = label
+        self.run_button.setToolTip(tooltip)
+        if self.worker is None or not self.worker.isRunning():
+            self.run_button.setText(label)
+
+    def _on_design_tab_changed(self, _index: int) -> None:
+        if self.current_key == "design":
+            self._refresh_run_button()
 
     def trigger_analysis(self) -> None:
         if self.worker is not None and self.worker.isRunning():
@@ -555,7 +575,7 @@ class MainWindow(QMainWindow):
 
     def _set_busy(self, busy: bool) -> None:
         self.run_button.setEnabled(not busy)
-        self.run_button.setText("در حال محاسبه…" if busy else "اجرای تحلیل")
+        self.run_button.setText("در حال محاسبه…" if busy else self._run_label)
         self.data_page.set_busy(busy)
         self.progress.setVisible(busy)
         self.cancel_btn.setVisible(busy)
