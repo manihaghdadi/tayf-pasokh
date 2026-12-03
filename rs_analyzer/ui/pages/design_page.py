@@ -101,7 +101,7 @@ class DesignPage(QWidget):
 
         controls = card(page)
         controls.setFixedWidth(330)
-        body = card_body(controls, "پارامترهای طیف طرح", scroll=True)
+        body = card_body(controls, "پارامترهای طیف طرح", scroll=False)
         grid = QGridLayout()
         grid.setHorizontalSpacing(8)
         grid.setVerticalSpacing(8)
