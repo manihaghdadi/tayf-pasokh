@@ -48,6 +48,7 @@ from .pages import (
     FourierPage,
     HarmonicPage,
     HelpPage,
+    MdofPage,
     NonlinearPage,
     RecordPage,
     ResultsPage,
@@ -65,6 +66,7 @@ NAV_ITEMS = [
     ("fourier", "طیف فوریه و سه‌گانه"),
     ("design", "طیف طرح و چند رکورد"),
     ("nonlinear", "تحلیل غیرخطی"),
+    ("mdof", "سازهٔ چنددرجهٔ آزادی"),
     ("explore", "کاوش سیستم"),
     ("charts", "نمودارها"),
     ("results", "جدول نتایج"),
@@ -80,6 +82,7 @@ PAGE_RUN_LABEL = {
     "fourier": ("محاسبه طیف", "طیف فوریه و نمودار سه‌گانه"),
     "design": ("طیف طرح", "طیف طرح، یا محاسبهٔ تب فعال (چند رکورد / ترکیب مؤلفه‌ها)"),
     "nonlinear": ("محاسبهٔ طیف غیرخطی", "تقاضای شکل‌پذیری نوسانگر دوخطی"),
+    "mdof": ("محاسبهٔ سازه", "مودها، تاریخچهٔ زمانی و ترکیب SRSS/CQC"),
 }
 
 SPECTRUM_RUN_LABEL = "اجرای تحلیل"
@@ -98,6 +101,10 @@ PAGE_META = {
         "طیف استاندارد ۲۸۰۰، آماره‌های چند رکورد و ترکیب مؤلفه‌ها",
     ),
     "nonlinear": ("تحلیل غیرخطی", "طیف تقاضای شکل‌پذیری نوسانگر دوخطی با نیومارک و نیوتن"),
+    "mdof": (
+        "سازهٔ چنددرجهٔ آزادی",
+        "ساختمان برشی: مودها، تاریخچهٔ زمانی نیومارک و ترکیب SRSS/CQC",
+    ),
     "explore": (
         "کاوش سیستم",
         "یک نوسانگر را انتخاب کنید، پاسخ زمانی‌اش را ببینید و روی طیف کلیک کنید",
@@ -167,6 +174,7 @@ class MainWindow(QMainWindow):
             "fourier": self.fourier.compute,
             "design": self._run_design,
             "nonlinear": self.nonlinear.compute,
+            "mdof": self.mdof.compute,
         }
         self._build_menus()
         self._connect()
@@ -335,6 +343,7 @@ class MainWindow(QMainWindow):
         self.fourier = FourierPage(self)
         self.design = DesignPage(self)
         self.nonlinear = NonlinearPage(self)
+        self.mdof = MdofPage(self)
         self.explore = ExplorePage(self)
         self.charts = ChartsPage(self)
         self.results = ResultsPage(self, image_provider=self.charts.chart_images)
@@ -349,6 +358,7 @@ class MainWindow(QMainWindow):
             "fourier": self.fourier,
             "design": self.design,
             "nonlinear": self.nonlinear,
+            "mdof": self.mdof,
             "explore": self.explore,
             "charts": self.charts,
             "results": self.results,
@@ -450,7 +460,9 @@ class MainWindow(QMainWindow):
         self.fourier.status_message.connect(self._on_status)
         self.design.status_message.connect(self._on_status)
         self.nonlinear.status_message.connect(self._on_status)
+        self.mdof.status_message.connect(self._on_status)
         self.data_page.motion_changed.connect(self.nonlinear.set_motion)
+        self.data_page.motion_changed.connect(self.mdof.set_motion)
         self.record.motion_changed.connect(self.data_page.load_motion)
         self.record.motion_changed.connect(self.navigate_to_data)
         self.design.tabs.currentChanged.connect(self._on_design_tab_changed)
@@ -569,6 +581,7 @@ class MainWindow(QMainWindow):
         self.fourier.set_result(result)
         self.design.set_result(result)
         self.nonlinear.set_result(result)
+        self.mdof.set_result(result)
         self._set_busy(False)
         self.navigate("charts")
         self._set_chip("تحلیل انجام شد")
@@ -640,7 +653,9 @@ class MainWindow(QMainWindow):
             "<b>طیف‌پاسخ — تحلیل طیف پاسخ زلزله</b><br>"
             f"نسخه {__version__}<br><br>"
             "تحلیل پاسخ خطی سیستم یک‌درجه‌آزادی با حل دقیق Nigam–Jennings "
-            "(بار خطی بین نمونه‌ها، ۶۴ نقطه در هر دوره) و محاسبه طیف‌های Sd، PSV و PSA.<br><br>"
+            "(بار خطی بین نمونه‌ها، ۶۴ نقطه در هر دوره) و محاسبه طیف‌های Sd، PSV و PSA؛ "
+            "به‌علاوهٔ سازهٔ چنددرجهٔ آزادی (ساختمان برشی) با مودها، نیومارک و "
+            "ترکیب SRSS/CQC.<br><br>"
             "برنامه آموزشی است و جایگزین تحلیل آیین‌نامه‌ای نیست."
             "</div>",
         )

@@ -26,12 +26,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...core.engine import MotionData
+from ...core.engine import MotionData, integrate_ground
 from ...core.motion import read_csv_motion
 from ...core.record_tools import (
     RecordSummary,
     acceleration_to_g,
     baseline_correction,
+    baseline_correction_iterative,
     crop_window,
     filter_motion,
     linear_detrend,
@@ -105,9 +106,12 @@ class RecordPage(QWidget):
         lay.addLayout(checks)
 
         self.baseline_combo = QComboBox(frame)
-        self.baseline_combo.addItems(["بدون", "درجهٔ ۰", "درجهٔ ۱", "درجهٔ ۲"])
+        self.baseline_combo.addItems(
+            ["بدون", "درجهٔ ۰", "درجهٔ ۱", "درجهٔ ۲", "تکرارشونده + بالاگذر ۰٫۱ Hz"]
+        )
         self.baseline_combo.setToolTip(
-            "چندجمله‌ای به سرعت انتگرال‌شده برازش می‌شود و از شتاب حذف می‌گردد"
+            "چندجمله‌ای به سرعت انتگرال‌شده برازش می‌شود و از شتاب حذف می‌گردد؛ "
+            "گزینهٔ آخر همین کار را چند بار تکرار می‌کند و سپس بالاگذر صفر فاز می‌زند"
         )
         field(grid, 2, "تصحیح خط مبنا", self.baseline_combo)
         self.baseline_disp = QCheckBox("روی جابه‌جایی هم اعمال شود", frame)
@@ -134,6 +138,13 @@ class RecordPage(QWidget):
         field(filter_grid, 0, "فرکانس پایین (Hz)", self.low_edit, "خالی بگذارید تا بالاگذر نباشد")
         field(filter_grid, 1, "فرکانس بالا (Hz)", self.high_edit, "خالی بگذارید تا پایین‌گذر نباشد")
         field(filter_grid, 2, "مرتبه", self.order_edit)
+        self.filter_method = QComboBox(frame)
+        self.filter_method.addItems(["filtfilt (زمانی، صفر فاز)", "FFT (دامنهٔ باترورث)"])
+        self.filter_method.setToolTip(
+            "هر دو صفر فاز و هم‌دامنه‌اند و در میانهٔ رکورد یکی می‌دهند؛ تفاوتشان "
+            "در رفتار دو انتهاست: filtfilt با بازتاب فرد و FFT با صفرگذاری"
+        )
+        field(filter_grid, 3, "روش فیلتر", self.filter_method)
         lay.addLayout(filter_grid)
 
         crop_grid = QGridLayout()
@@ -180,9 +191,10 @@ class RecordPage(QWidget):
         foot.addWidget(use_btn)
         foot.addWidget(
             hint(
-                "PGV و PGD با انتگرال‌گیری ساده به‌دست می‌آیند؛ برای صفر شدن "
-                "سرعت و جابه‌جایی انتهایی، تصحیح خط مبنا را فعال کنید. فیلتر در "
-                "حوزه فرکانس و با فاز صفر است.",
+                "PGV و PGD با انتگرال دقیق رکورد خطی‌شده (بدون خطای گسسته‌سازی "
+                "خود انتگرال) به‌دست می‌آیند؛ ولی رکورد دارای دریفت همچنان دریفت "
+                "دارد، پس برای صفر شدن سرعت و جابه‌جایی انتهایی تصحیح خط مبنا را "
+                "فعال کنید. هر دو روش فیلتر صفر فازند.",
                 footer,
             )
         )
@@ -301,7 +313,9 @@ class RecordPage(QWidget):
             if self.mean_check.isChecked():
                 motion = remove_mean(motion)
             baseline_index = self.baseline_combo.currentIndex()
-            if baseline_index > 0:
+            if baseline_index == 4:
+                motion = baseline_correction_iterative(motion, low_corner=0.1)
+            elif baseline_index > 0:
                 motion = baseline_correction(
                     motion,
                     order=baseline_index - 1,
@@ -313,7 +327,10 @@ class RecordPage(QWidget):
                 low = self._optional_float(self.low_edit)
                 high = self._optional_float(self.high_edit)
                 order = int(round(read_float(self.order_edit, "مرتبه فیلتر")))
-                motion = filter_motion(motion, low=low, high=high, order=order)
+                method = "filtfilt" if self.filter_method.currentIndex() == 0 else "fft"
+                motion = filter_motion(
+                    motion, low=low, high=high, order=order, method=method
+                )
             if self.scale_on.isChecked():
                 motion = scale_to_pga(motion, read_float(self.pga_edit, "PGA هدف"))
         except ValueError as exc:
@@ -394,7 +411,6 @@ class RecordPage(QWidget):
 
 
 def _integrate(acc: np.ndarray, dt: float, kind: str) -> np.ndarray:
-    vel = np.concatenate(([0.0], np.cumsum(0.5 * (acc[1:] + acc[:-1]) * dt)))
-    if kind == "vel":
-        return vel
-    return np.concatenate(([0.0], np.cumsum(0.5 * (vel[1:] + vel[:-1]) * dt)))
+    """Velocity or displacement of the piecewise-linear record (exact)."""
+    vel, dis = integrate_ground(acc, dt)
+    return vel if kind == "vel" else dis

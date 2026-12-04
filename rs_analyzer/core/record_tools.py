@@ -4,8 +4,10 @@ Everything here works on :class:`~rs_analyzer.core.engine.MotionData` and never
 mutates the input object: each helper returns a new record.
 
 Available corrections: mean removal, linear detrending, a polynomial
-baseline correction on velocity (and optionally displacement), a cosine taper
-and a zero-phase Butterworth-magnitude filter.
+baseline correction on velocity (and optionally displacement), an iterative
+PEER-style correction that drives the end velocity and displacement to zero,
+a cosine taper, and a zero-phase Butterworth filter in either the frequency
+domain or as a forward-backward ``filtfilt`` pass.
 """
 
 from __future__ import annotations
@@ -252,6 +254,66 @@ def baseline_correction(
     return _copy(motion, acc, label)
 
 
+def baseline_correction_iterative(
+    motion: MotionData,
+    low_corner: float = 0.1,
+    filter_order: int = 4,
+    polynomial_order: int = 2,
+    passes: int = 3,
+) -> MotionData:
+    """Iterative PEER-style baseline correction.
+
+    The published PEER processing is not a single algorithm but a workflow; the
+    one implemented here is the common iterative form:
+
+    1. remove the mean,
+    2. integrate to velocity, fit a low-order polynomial to it and remove the
+       derivative of that polynomial from the acceleration,
+    3. repeat step 2 (each pass removes the drift the previous one left),
+    4. high-pass the result at ``low_corner`` (forward-backward, zero phase).
+
+    The outcome is a record whose velocity and displacement start and end near
+    zero and whose long-period drift is gone, which is what polynomial-only
+    correction does not achieve on a record with a slow baseline wander.
+    """
+    if not (0 < low_corner):
+        raise ValueError("فرکانس گوشهٔ بالاگذر باید مثبت باشد.")
+    if not (0 <= polynomial_order <= 6):
+        raise ValueError("درجهٔ چندجمله‌ای باید بین ۰ و ۶ باشد.")
+    if int(passes) < 1:
+        raise ValueError("حداقل یک گذر تصحیح لازم است.")
+    if motion.n < 8:
+        raise ValueError("برای تصحیح خط مبنا حداقل هشت نمونه لازم است.")
+
+    t = motion.time()
+    acc = np.asarray(motion.acc_g, dtype=float) - float(np.mean(motion.acc_g))
+    for _ in range(int(passes)):
+        vel = _cumulative_trapezoid(acc, motion.dt)
+        coeffs = np.polyfit(t, vel, int(polynomial_order))
+        acc = acc - np.polyval(np.polyder(coeffs), t)
+
+    corrected = _copy(
+        motion,
+        acc,
+        f"تصحیح خط مبنای تکرارشونده ({passes} گذر، درجهٔ {polynomial_order})",
+    )
+    try:
+        corrected = filter_motion(
+            corrected,
+            low=float(low_corner),
+            high=None,
+            order=int(filter_order),
+            method="filtfilt",
+        )
+    except ValueError:
+        # Without SciPy fall back to the frequency-domain filter; the note
+        # records which path ran, so the result is never silently different.
+        corrected = filter_motion(
+            corrected, low=float(low_corner), high=None, order=int(filter_order)
+        )
+    return corrected
+
+
 def tukey_window(motion: MotionData, ratio: float = 0.05) -> MotionData:
     """Cosine-taper the first and last ``ratio`` fraction of the record."""
     if not (0.0 <= ratio < 0.5):
@@ -308,19 +370,26 @@ def filter_motion(
     low: float | None = None,
     high: float | None = None,
     order: int = 4,
+    method: str = "fft",
 ) -> MotionData:
-    """Apply a zero-phase Butterworth-magnitude band-pass in the frequency domain.
+    """Apply a zero-phase Butterworth band-pass.
 
-    The filter is non-causal (the same magnitude a forward-backward
-    ``filtfilt`` Butterworth has), so no phase shift is introduced.  Frequencies
-    are in Hz; ``low``/``high`` may be ``None`` for a one-sided filter.
+    ``method="fft"`` multiplies the spectrum by the squared analytic
+    Butterworth magnitude |H|^2 (the forward-backward gain; non-causal, no
+    phase shift).  ``method="filtfilt"`` runs a real
+    Butterworth through ``scipy.signal.sosfiltfilt``, i.e. the same magnitude
+    applied forward and backward in the time domain.  Both are zero phase and
+    the two agree to a fraction of a percent in the interior of a record (see
+    the validation check); they differ only in how each treats the two ends.
+    Frequencies are in Hz; ``low``/``high`` may be ``None``.
 
-    The record is zero-padded on both sides before the FFT (``1.5 * order /
-    f_c`` seconds each, ``f_c`` the lowest corner given) and trimmed
-    afterwards.  Without padding the FFT treats the record as periodic and the
-    filter's ringing wraps from one end to the other.  The padding does not
-    remove the end effects of filtering a record that does not start and end
-    near zero; no baseline correction is applied here either.
+    The FFT path zero-pads both sides (``1.5 * order / f_c`` seconds each, ``f_c``
+    the lowest corner given) and trims afterwards, so the wrap-around ringing
+    between the two ends is gone.  ``filtfilt`` extends the record by odd
+    reflection instead.  Neither removes an edge the record itself has: a
+    record that starts far from zero still needs a taper or a baseline
+    correction, and the first and last samples of any filtered record are the
+    least trustworthy ones.
     """
     nyquist = 0.5 / motion.dt
     if low is not None and not (0 < low < nyquist):
@@ -331,6 +400,20 @@ def filter_motion(
         raise ValueError("فرکانس پایین باید کوچک‌تر از فرکانس بالا باشد.")
     if low is None and high is None:
         raise ValueError("حداقل یکی از فرکانس‌های پایین یا بالا لازم است.")
+    if method not in ("fft", "filtfilt"):
+        raise ValueError("روش فیلتر باید «fft» یا «filtfilt» باشد.")
+
+    label = "فیلتر "
+    if low is not None and high is not None:
+        label += f"میان‌گذر {low:g}–{high:g} هرتز"
+    elif low is not None:
+        label += f"بالاگذر {low:g} هرتز"
+    else:
+        label += f"پایین‌گذر {high:g} هرتز"
+
+    if method == "filtfilt":
+        filtered = _filtfilt(motion.acc_g, motion.dt, low, high, order)
+        return _copy(motion, filtered, f"{label} (مرتبه {order}، filtfilt)")
 
     n = motion.n
     corner = low if low is not None else high
@@ -340,17 +423,39 @@ def filter_motion(
     padded[pad : pad + n] = motion.acc_g
     spectrum = np.fft.rfft(padded)
     freqs = np.fft.rfftfreq(total, motion.dt)
-    spectrum *= butterworth_magnitude(freqs, low, high, order)
+    # forward + backward pass of a Butterworth filter multiplies the magnitude
+    # by itself: |H|^2 (-6 dB at the corner, 2n slope), exactly what filtfilt does.
+    spectrum *= butterworth_magnitude(freqs, low, high, order) ** 2
     filtered = np.fft.irfft(spectrum, n=total)[pad : pad + n]
-
-    label = "فیلتر "
-    if low is not None and high is not None:
-        label += f"میان‌گذر {low:g}–{high:g} هرتز"
-    elif low is not None:
-        label += f"بالاگذر {low:g} هرتز"
-    else:
-        label += f"پایین‌گذر {high:g} هرتز"
     return _copy(motion, filtered, f"{label} (مرتبه {order}، صفر فاز)")
+
+
+def _filtfilt(
+    acc: np.ndarray,
+    dt: float,
+    low: float | None,
+    high: float | None,
+    order: int,
+) -> np.ndarray:
+    """Forward-backward Butterworth pass (SciPy required)."""
+    try:
+        from scipy.signal import butter, sosfiltfilt
+    except ImportError:  # pragma: no cover - SciPy is optional
+        raise ValueError(
+            "فیلتر filtfilt به SciPy نیاز دارد؛ آن را نصب کنید یا روش «fft» را انتخاب کنید."
+        ) from None
+    nyquist = 0.5 / dt
+    if low is not None and high is not None:
+        wn = [low / nyquist, high / nyquist]
+        btype = "bandpass"
+    elif low is not None:
+        wn = low / nyquist
+        btype = "highpass"
+    else:
+        wn = high / nyquist
+        btype = "lowpass"
+    sos = butter(max(1, int(order)), wn, btype=btype, output="sos")
+    return np.asarray(sosfiltfilt(sos, np.asarray(acc, dtype=float)), dtype=float)
 
 
 # ---------------------------------------------------------------------------

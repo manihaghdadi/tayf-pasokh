@@ -143,5 +143,28 @@ class DuhamelOverflowTest(unittest.TestCase):
         np.testing.assert_allclose(rebuilt, res.u, atol=1e-12, rtol=1e-9)
 
 
+
+
+class FilterMethodsAgreeTest(unittest.TestCase):
+    """The FFT path must have the filtfilt gain (|H|^2), also AT the corner."""
+
+    def test_corner_gain_is_half_for_both_methods(self):
+        dt, n = 0.01, 6000
+        t = np.arange(n) * dt
+        tone = MotionData(acc_g=np.sin(2 * np.pi * 0.5 * t), dt=dt)
+        mid = slice(2000, 4000)
+        for method in ("fft", "filtfilt"):
+            out = filter_motion(tone, low=0.5, order=4, method=method).acc_g
+            self.assertAlmostEqual(float(np.max(np.abs(out[mid]))), 0.5, delta=0.01, msg=method)
+
+    def test_stopband_slope_matches(self):
+        dt, n = 0.01, 6000
+        t = np.arange(n) * dt
+        tone = MotionData(acc_g=np.sin(2 * np.pi * 0.25 * t), dt=dt)
+        a = filter_motion(tone, low=0.5, order=4, method="fft").acc_g[2000:4000]
+        b = filter_motion(tone, low=0.5, order=4, method="filtfilt").acc_g[2000:4000]
+        np.testing.assert_allclose(a, b, atol=2e-3)
+
+
 if __name__ == "__main__":
     unittest.main()

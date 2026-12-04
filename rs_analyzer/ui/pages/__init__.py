@@ -9,6 +9,7 @@ from .explore_page import ExplorePage  # noqa: F401
 from .fourier_page import FourierPage  # noqa: F401
 from .harmonic_page import HarmonicPage  # noqa: F401
 from .help_page import HelpPage  # noqa: F401
+from .mdof_page import MdofPage  # noqa: F401
 from .nonlinear_page import NonlinearPage  # noqa: F401
 from .record_page import RecordPage  # noqa: F401
 from .results_page import ResultsPage  # noqa: F401

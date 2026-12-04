@@ -11,7 +11,7 @@ Excel, HTML and **PDF**, and the same engine runs from a **command line** for ba
 The user interface is Persian and right-to-left; every plot and result is displayed
 inside the application itself.
 
-**Version:** 2.4.1
+**Version:** 2.4.2
 
 [English](README.md) | [فارسی](README_FA.md)
 
@@ -267,19 +267,31 @@ spectrum_app/
 
 ## Explicit limitations
 
-- The analysis is **linear**; non-linear behaviour (yielding, stiffness degradation) is not modelled.
-- PGV and PGD are **raw trapezoidal integrations** of the acceleration. The record page
-  offers a polynomial baseline correction (optionally on displacement), a cosine taper and
-  the zero-phase filter; it is not identical to PEER's exact processing and filter edge
-  effects remain.
+- Structural **time-history analysis is linear**. Inelastic behaviour exists only for a
+  single-degree-of-freedom bilinear oscillator (the *Nonlinear analysis* page); a
+  multi-degree-of-freedom structure is analysed elastically.
+- PGV and PGD integrate the piecewise-linear record **exactly** (trapezoidal velocity plus
+  the `dt^2 (a_i - a_i+1) / 12` displacement term), so they carry no discretisation error of
+  their own. A record whose baseline drifts still drifts: use the iterative PEER-style
+  baseline correction (polynomial passes plus a zero-phase high-pass) on the record page.
+- The band-pass filter has **two zero-phase implementations of the same filter**: the
+  frequency-domain path multiplies the spectrum by the **squared** Butterworth magnitude
+  (`|H|^2`, the gain of a forward-backward pass) and `filtfilt` runs that forward and
+  backward pass in the time domain. Both therefore give 0.5 (-6 dB) at the corner
+  frequency with the same 2n roll-off, and they agree to ~0.03 % in the interior of a
+  record and at the corner itself (validation check 18 probes a sine at the corner, which
+  a single-pass magnitude would fail at 0.707). Both still inherit whatever edge the
+  record itself has, and the first and last samples of a filtered record are the least
+  trustworthy.
 - The executable and the installer carry **no code signature**; Windows may show SmartScreen.
-- The band-pass filter is a zero-phase Butterworth *magnitude* applied by FFT; it is not
-  a time-domain `filtfilt` and edge effects at the record ends remain.
 - **No comparison against a reference program (e.g. SeismoSignal) has been performed yet.**
-  All validation is against closed-form solutions and an independent RK4 integrator.
-- Standard-2800 coefficients are **not** hardcoded: the JSON file ships empty and the
-  official values must be entered from the code text.
-- Only one horizontal component and one degree of freedom are analysed.
+  Validation is against closed-form solutions, `gmspy` and OpenSees.
+- Standard-2800 coefficients (Fs, F1, FPGA, Ie) ship in
+  `rs_analyzer/data/iran_2800_coefficients.json`, extracted from the official fifth-edition
+  text with `tools/extract_2800_tables.py` and verified against the PDF column coordinates.
+- One horizontal component per record; the two horizontal components can be combined with
+  SRSS or 30 % rule, but torsion, the vertical component and multi-component structural
+  analysis are not modelled.
 - The bundled sample data are synthetic, not a real earthquake record.
 - This is an educational tool; it is not a substitute for code-based analysis and design.
 

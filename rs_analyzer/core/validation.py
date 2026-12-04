@@ -21,12 +21,22 @@ from .design_spectrum import (
     load_coefficients,
 )
 from .duhamel import duhamel_response
-from .engine import G, exact_sdof_response, exact_spectrum, newmark_beta
+from .engine import (
+    G,
+    MotionData,
+    exact_sdof_response,
+    exact_spectrum,
+    ground_motion_metrics,
+    integrate_ground,
+    newmark_beta,
+)
 from .fourier import amplitude_spectrum
 from .harmonic import solve_harmonic
+from .mdof import assemble_shear_frame, mdof_newmark, modal_analysis
 from .motion import parse_acc_text, synthetic_motion
 from .nonlinear import bilinear_response
 from .piecewise_exact import piecewise_linear_response
+from .record_tools import baseline_correction_iterative, filter_motion
 
 
 @dataclass(frozen=True)
@@ -323,6 +333,117 @@ def _parser_arabic_digits() -> Check:
     )
 
 
+def _mdof_periods() -> Check:
+    """Two equal stories: the eigenvalues of a 2-DOF shear frame are analytic."""
+    mass, spring = assemble_shear_frame([1.0, 1.0], [1.0, 1.0])
+    modal = modal_analysis(mass, spring, 0.05)
+    omega2 = (3.0 - math.sqrt(5.0)) / 2.0       # k/m = 1
+    expected = 2.0 * math.pi / math.sqrt(omega2)
+    return Check(
+        "مودهای سازهٔ دو درجه‌آزادی",
+        "T₁ = ۲π/√((۳−√۵)/۲ · k/m) برای دو طبقهٔ یکسان",
+        float(modal.periods[0]),
+        expected,
+        0.001,
+        "s",
+    )
+
+
+def _mdof_modal_superposition() -> Check:
+    """MDOF Newmark against the sum of independent SDOF modal responses."""
+    motion = synthetic_motion(duration=10.0, dt=0.01, seed=17)
+    mass, spring = assemble_shear_frame(
+        [40000.0, 40000.0, 40000.0], [2.0e7, 1.6e7, 1.2e7]
+    )
+    modal = modal_analysis(mass, spring, 0.05)
+    response = mdof_newmark(
+        motion.acc_ms2(), motion.dt, mass, spring, 0.05, modes=modal
+    )
+    roof = np.zeros(motion.n)
+    for i in range(modal.n_modes):
+        q = newmark_beta(
+            modal.participation[i] * motion.acc_ms2(),
+            motion.dt,
+            float(modal.periods[i]),
+            0.05,
+        )
+        roof = roof + modal.shapes[-1, i] * q.u
+    return Check(
+        "برهم‌نهی مودال سازهٔ سه‌طبقه",
+        "Σ φ_i q_i(t) با q_i از حل مستقل یک‌درجه‌آزادی",
+        float(np.max(np.abs(response.roof_disp))),
+        float(np.max(np.abs(roof))),
+        0.1,
+        "m",
+    )
+
+
+def _pgd_exact_integration() -> Check:
+    """PGD of a piecewise-linear pulse against its closed-form integral."""
+    amplitude, ramp, dt = 3.0, 1.0, 0.01
+    t = np.arange(0.0, 2.0 * ramp + dt, dt)
+    acc = np.where(t <= ramp, amplitude * t / ramp, amplitude * (2.0 - t / ramp))
+    _vel, dis = integrate_ground(acc * G, dt)
+    index = int(round(ramp / dt))
+    expected = amplitude * G * ramp**3 / 6.0
+    return Check(
+        "انتگرال دقیق PGD روی رکورد خطی‌شده",
+        "u = A·g·T³/۶ در قلهٔ پالس مثلثی (بدون خطای گسسته‌سازی)",
+        float(dis[index]),
+        expected,
+        0.001,
+        "m",
+    )
+
+
+def _baseline_correction_drift() -> Check:
+    """The iterative correction must remove the drift PGD measures."""
+    motion = synthetic_motion(duration=30.0, dt=0.01, seed=4)
+    t = motion.time()
+    drifting = MotionData(
+        acc_g=motion.acc_g + 0.03 * np.sin(2.0 * np.pi * 0.04 * t),
+        dt=motion.dt,
+    )
+    corrected = baseline_correction_iterative(drifting)
+    before = ground_motion_metrics(drifting)["pgd"]
+    after = ground_motion_metrics(corrected)["pgd"]
+    return Check(
+        "حذف دریفت با تصحیح خط مبنای تکرارشونده",
+        "PGD پس از تصحیح نسبت به PGD رکورد دریفت‌دار (٪)",
+        100.0 * after / max(before, 1e-12),
+        0.0,
+        5.0,
+        "٪",
+        absolute=True,
+    )
+
+
+def _filter_methods_agree() -> Check:
+    """The filtfilt and FFT Butterworth paths must agree away from the ends."""
+    motion = synthetic_motion(duration=30.0, dt=0.01, seed=6)
+    filtfilt = filter_motion(motion, low=0.5, high=20.0, order=4, method="filtfilt")
+    spectrum = filter_motion(motion, low=0.5, high=20.0, order=4)
+    inner = slice(int(0.1 * motion.n), int(0.9 * motion.n))
+    # corner-frequency probe: a sine AT the corner shows the gain (0.5 for
+    # filtfilt); a single-pass magnitude would give 0.707 and fail here.
+    t = np.arange(4000) * 0.01
+    tone = MotionData(acc_g=np.sin(2 * np.pi * 0.5 * t), dt=0.01)
+    g_ff = float(np.max(np.abs(filter_motion(tone, low=0.5, order=4, method="filtfilt").acc_g[1500:2500])))
+    g_fft = float(np.max(np.abs(filter_motion(tone, low=0.5, order=4).acc_g[1500:2500])))
+    corner_gap = 100.0 * abs(g_ff - g_fft) / max(g_ff, 1e-12)
+    numerator = float(np.sqrt(np.mean((filtfilt.acc_g[inner] - spectrum.acc_g[inner]) ** 2)))
+    denominator = float(np.sqrt(np.mean(spectrum.acc_g[inner] ** 2)))
+    return Check(
+        "هم‌خوانی دو روش فیلتر صفر فاز",
+        "بیشینهٔ اختلاف RMS میانهٔ رکورد و بهرهٔ فرکانس گوشه میان filtfilt و FFT (٪)",
+        max(100.0 * numerator / max(denominator, 1e-12), corner_gap),
+        0.0,
+        2.0,
+        "٪",
+        absolute=True,
+    )
+
+
 CHECKS = (
     _free_vibration,
     _harmonic_amplitude,
@@ -337,6 +458,11 @@ CHECKS = (
     _nonlinear_elastic_limit,
     _hysteretic_cycle_area,
     _parser_arabic_digits,
+    _mdof_periods,
+    _mdof_modal_superposition,
+    _pgd_exact_integration,
+    _baseline_correction_drift,
+    _filter_methods_agree,
 )
 
 

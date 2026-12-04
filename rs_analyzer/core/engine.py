@@ -609,12 +609,34 @@ def response_spectrum(
     )
 
 
+def integrate_ground(
+    acc_ms2: Sequence[float], dt: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Exact velocity and displacement of a piecewise-linear acceleration.
+
+    The record is a linear interpolation between samples, so the velocity is
+    piecewise *quadratic* and the trapezoidal rule is exact for it.  The
+    displacement is then the integral of a quadratic, where plain trapezoids
+    lose a ``dt^2 (a_i - a_{i+1}) / 12`` term per step; that term is added
+    here, so PGD carries no discretisation error of its own.
+    """
+    ag = np.asarray(acc_ms2, dtype=float).ravel()
+    if not (dt > 0):
+        raise ValueError("گام زمانی باید بزرگ‌تر از صفر باشد.")
+    vel = np.concatenate(([0.0], np.cumsum(0.5 * (ag[1:] + ag[:-1]) * dt)))
+    if ag.size < 2:  # pragma: no cover - guarded by MotionData
+        return vel, vel.copy()
+    dy = 0.5 * (vel[1:] + vel[:-1]) * dt + dt * dt * (ag[:-1] - ag[1:]) / 12.0
+    return vel, np.concatenate(([0.0], np.cumsum(dy)))
+
+
 def ground_motion_metrics(motion: MotionData) -> dict[str, float]:
     """Peak ground parameters and Arias intensity of the record.
 
-    PGV and PGD are obtained by numerical integration of the raw acceleration
-    record (trapezoidal rule).  They are therefore *not* baseline-corrected;
-    see the report.
+    PGV and PGD integrate the piecewise-linear record *exactly* (see
+    :func:`integrate_ground`), so they hold no integration error of their own.
+    They are still computed on the record as given: a record with a drifting
+    baseline still drifts, which is what the record tools are for.
     """
     ag = motion.acc_ms2()
     dt = motion.dt
@@ -623,9 +645,8 @@ def ground_motion_metrics(motion: MotionData) -> dict[str, float]:
     pga_ms2 = float(np.max(np.abs(ag)))
     pga_g = pga_ms2 / G
 
-    vel = np.concatenate(([0.0], np.cumsum(0.5 * (ag[1:] + ag[:-1]) * dt)))
+    vel, dis = integrate_ground(ag, dt)
     pgv = float(np.max(np.abs(vel)))
-    dis = np.concatenate(([0.0], np.cumsum(0.5 * (vel[1:] + vel[:-1]) * dt)))
     pgd = float(np.max(np.abs(dis)))
 
     incr = 0.5 * (ag[1:] ** 2 + ag[:-1] ** 2) * dt

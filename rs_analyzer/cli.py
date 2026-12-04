@@ -21,6 +21,14 @@ from . import __version__
 from .core.design_spectrum import build_2800_spectrum, load_coefficients
 from .core.engine import AnalysisSettings, MotionData, run_analysis
 from .core.export import export_csv
+from .core.mdof import (
+    assemble_shear_frame,
+    mdof_newmark,
+    mdof_response_spectrum,
+    modal_analysis,
+    parse_series,
+    spectrum_peaks,
+)
 from .core.motion import read_csv_motion
 from .core.nonlinear import bilinear_spectrum
 from .core.record_tools import read_at2
@@ -190,6 +198,67 @@ def cmd_nonlinear(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def cmd_mdof(args: argparse.Namespace) -> int:
+    try:
+        masses = parse_series(args.masses, "جرم طبقه‌ها") * 1000.0
+        stiffnesses = parse_series(args.stiffness, "سختی طبقه‌ها") * 1000.0
+        mass, spring = assemble_shear_frame(masses, stiffnesses)
+        zeta = args.zeta / 100.0
+        modal = modal_analysis(mass, spring, zeta)
+        motion = load_motion(args.record)
+        sd, sa_g = spectrum_peaks(motion.acc_ms2(), motion.dt, modal.periods, zeta)
+        order = np.argsort(modal.periods)
+
+        def sa_fn(period: float) -> float:
+            return float(np.interp(period, modal.periods[order], sa_g[order]))
+
+        spectrum = mdof_response_spectrum(mass, spring, zeta, sa_fn, modes=modal)
+        response = mdof_newmark(
+            motion.acc_ms2(), motion.dt, mass, spring, zeta, modes=modal
+        )
+    except Exception as exc:
+        print(f"[خطا] {exc}", file=sys.stderr)
+        return 1
+
+    print("مود  دوره(s)    Γ        جرم مؤثر(٪)")
+    for index in range(modal.n_modes):
+        print(
+            f"{index + 1:>3}  {modal.periods[index]:8.4f}  "
+            f"{modal.participation[index]:8.3f}  "
+            f"{100 * modal.effective_mass_ratio[index]:8.2f}"
+        )
+    peaks = response.peaks()
+    print(
+        f"جابه‌جایی بام: تاریخچه {peaks['disp'][-1] * 1000:.2f} mm، "
+        f"CQC {abs(spectrum.cqc_disp[-1]) * 1000:.2f} mm"
+    )
+    print(
+        f"برش پایه: تاریخچه {np.max(np.abs(response.base_shear)) / 1000:.1f} kN، "
+        f"SRSS {spectrum.srss_base_shear / 1000:.1f} kN، "
+        f"CQC {spectrum.cqc_base_shear / 1000:.1f} kN"
+    )
+    out = Path(args.out)
+    rows = np.column_stack(
+        [
+            np.arange(1, response.n_dof + 1),
+            peaks["disp"] * 1000.0,
+            np.abs(spectrum.cqc_disp) * 1000.0,
+            peaks["drift"] * 1000.0,
+            peaks["shear"] / 1000.0,
+        ]
+    )
+    np.savetxt(
+        out,
+        rows,
+        delimiter=",",
+        header="story,peak_disp_mm,cqc_disp_mm,peak_drift_mm,peak_shear_kN",
+        comments="",
+        fmt="%.6g",
+    )
+    print(f"نتایج طبقه‌ها در {out} نوشته شد.")
+    return 0
+
+
 def cmd_validate(_args: argparse.Namespace) -> int:
     checks = run_validation()
     passed, total = summarize(checks)
@@ -243,6 +312,14 @@ def build_parser() -> argparse.ArgumentParser:
     nonlinear.add_argument("--spacing", choices=("log", "linear"), default="log")
     nonlinear.add_argument("--out", default="cli_output")
     nonlinear.set_defaults(func=cmd_nonlinear)
+
+    mdof = sub.add_parser("mdof", help="سازهٔ چنددرجهٔ آزادی (ساختمان برشی) روی یک رکورد")
+    mdof.add_argument("record", help="فایل رکورد AT2 / CSV / TXT")
+    mdof.add_argument("--masses", default="40,40,30", help="جرم طبقه‌ها به تن، از پایین")
+    mdof.add_argument("--stiffness", default="20000,18000,15000", help="سختی طبقه‌ها به kN/m")
+    mdof.add_argument("--zeta", type=float, default=5.0, help="نسبت میرایی به درصد")
+    mdof.add_argument("--out", default="mdof_stories.csv")
+    mdof.set_defaults(func=cmd_mdof)
 
     validate = sub.add_parser("validate", help="اجرای سنجه‌های اعتبارسنجی")
     validate.set_defaults(func=cmd_validate)
