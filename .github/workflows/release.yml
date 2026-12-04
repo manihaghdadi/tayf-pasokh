@@ -2,6 +2,12 @@ name: Release EXE
 
 # Pushing a tag such as v2.1.1 builds the Windows bundle and attaches it to
 # that tag's release (the release is created if it does not exist yet).
+#
+# Authenticode signing is optional. Set the repository secrets
+# WINDOWS_CERT_PFX_BASE64 (the .pfx file, base64 encoded) and
+# WINDOWS_CERT_PFX_PASSWORD to sign TayfPasokh.exe and the installer; leave
+# them unset and the release is published unsigned, as before. The optional
+# secret WINDOWS_CERT_TIMESTAMP_URL overrides the RFC 3161 timestamp server.
 
 on:
   push:
@@ -16,6 +22,10 @@ jobs:
     name: Build EXE and attach to release
     runs-on: windows-latest
     timeout-minutes: 40
+    env:
+      CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+      CERT_PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PFX_PASSWORD }}
+      TIMESTAMP_URL: ${{ secrets.WINDOWS_CERT_TIMESTAMP_URL || 'http://timestamp.digicert.com' }}
 
     steps:
       - name: Check out the tagged commit
@@ -65,6 +75,43 @@ jobs:
           $files = (Get-ChildItem -Recurse -File "dist\TayfPasokh").Count
           Write-Host "TayfPasokh.exe: $sizeMb MB, $files files in the bundle"
 
+      # Signing runs before the zip is written, so the archive and the
+      # installer both carry the signed executable.
+      - name: Sign the executable (Authenticode)
+        if: env.CERT_PFX_BASE64 != ''
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_PFX_BASE64))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          $signtoolPath = if ($signtool) { $signtool.FullName } else { (Get-Command signtool.exe -ErrorAction SilentlyContinue).Source }
+          if (-not $signtoolPath) { throw "signtool.exe not found (no Windows SDK on the runner)" }
+          $exe = (Resolve-Path "dist\TayfPasokh\TayfPasokh.exe").Path
+          $signArgs = @("sign", "/f", $pfx, "/p", $env:CERT_PFX_PASSWORD, "/fd", "sha256")
+          $stamped = $false
+          foreach ($ts in @($env:TIMESTAMP_URL, "http://timestamp.sectigo.com")) {
+            if (-not $ts) { continue }
+            & $signtoolPath @signArgs /td sha256 /tr $ts $exe
+            if ($LASTEXITCODE -eq 0) { Write-Host "Signed with timestamp ${ts}: $exe"; $stamped = $true; break }
+            Write-Host "::warning::Timestamp server $ts refused the signature; trying the next one."
+          }
+          if (-not $stamped) {
+            Write-Host "::warning::No timestamp server answered; signing without one, so the signature expires with the certificate."
+            & $signtoolPath @signArgs $exe
+            if ($LASTEXITCODE -ne 0) { throw "Signing failed for $exe" }
+          }
+          Remove-Item $pfx -Force
+          & $signtoolPath verify /pa $exe
+          if ($LASTEXITCODE -ne 0) { throw "Signature verification failed for $exe" }
+          Write-Host "Signed and verified: $exe"
+
+      - name: Note that the release is unsigned
+        if: env.CERT_PFX_BASE64 == ''
+        shell: pwsh
+        run: |
+          Write-Host "::notice title=Unsigned release::WINDOWS_CERT_PFX_BASE64 is not set, so TayfPasokh.exe and the installer are attached without a code signature."
+
       - name: Package the bundle as a zip
         shell: pwsh
         run: |
@@ -96,6 +143,43 @@ jobs:
           $sizeMb = [math]::Round((Get-Item $setup).Length / 1MB, 1)
           Write-Host "Installer: $setup ($sizeMb MB)"
 
+      - name: Sign the installer (Authenticode)
+        if: env.CERT_PFX_BASE64 != ''
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_PFX_BASE64))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          $signtoolPath = if ($signtool) { $signtool.FullName } else { (Get-Command signtool.exe -ErrorAction SilentlyContinue).Source }
+          if (-not $signtoolPath) { throw "signtool.exe not found (no Windows SDK on the runner)" }
+          $version = $env:GITHUB_REF_NAME.TrimStart("v")
+          $setup = (Resolve-Path "installer\Output\tayf-pasokh-$version-setup.exe").Path
+          $signArgs = @("sign", "/f", $pfx, "/p", $env:CERT_PFX_PASSWORD, "/fd", "sha256")
+          $stamped = $false
+          foreach ($ts in @($env:TIMESTAMP_URL, "http://timestamp.sectigo.com")) {
+            if (-not $ts) { continue }
+            & $signtoolPath @signArgs /td sha256 /tr $ts $setup
+            if ($LASTEXITCODE -eq 0) { Write-Host "Signed with timestamp ${ts}: $setup"; $stamped = $true; break }
+            Write-Host "::warning::Timestamp server $ts refused the signature; trying the next one."
+          }
+          if (-not $stamped) {
+            Write-Host "::warning::No timestamp server answered; signing without one, so the signature expires with the certificate."
+            & $signtoolPath @signArgs $setup
+            if ($LASTEXITCODE -ne 0) { throw "Signing failed for $setup" }
+          }
+          Remove-Item $pfx -Force
+          & $signtoolPath verify /pa $setup
+          if ($LASTEXITCODE -ne 0) { throw "Signature verification failed for $setup" }
+          Write-Host "Signed and verified: $setup"
+
+      - name: Remove the temporary signing key
+        if: always()
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+          if (Test-Path $pfx) { Remove-Item $pfx -Force; Write-Host "Removed $pfx" }
+
       - name: Attach the zip and the installer to the release of this tag
         uses: softprops/action-gh-release@v2
         with:
@@ -109,7 +193,9 @@ jobs:
             - `tayf-pasokh-<version>-win64.zip` — نسخهٔ قابل حمل؛ zip را کامل استخراج
               کنید و `TayfPasokh.exe` را اجرا کنید (exe باید کنار پوشهٔ `_internal` بماند).
 
-            - این فایل‌ها امضای دیجیتال ندارند؛ ویندوز ممکن است پیام SmartScreen نشان دهد
+            - اگر فایل‌ها با گواهی Authenticode امضا شده باشند، از
+              Properties → Digital Signatures قابل بررسی‌اند. نسخه‌های بدون گواهی
+              امضای دیجیتال ندارند و ویندوز ممکن است پیام SmartScreen نشان دهد
               («More info» → «Run anyway»).
             - دادهٔ نمونهٔ پیش‌فرض مصنوعی است؛ رکورد واقعی El Centro 1940 هم
               در پوشهٔ `samples` پروژه موجود است.
