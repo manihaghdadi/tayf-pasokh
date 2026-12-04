@@ -151,7 +151,7 @@ class RecordPage(QWidget):
         )
         field(filter_grid, 2, "مرتبه", self.order_edit)
         self.filter_method = QComboBox(frame)
-        self.filter_method.addItems(["filtfilt (زمانی، صفر فاز)", "FFT (دامنهٔ باترورث)"])
+        self.filter_method.addItems(["filtfilt (زمانی، صفر فاز)", "FFT (دامنهٔ باترورث، |H|²)"])
         self.filter_method.setToolTip(
             "هر دو صفر فاز و هم‌دامنه‌اند و در میانهٔ رکورد یکی می‌دهند؛ تفاوتشان "
             "در رفتار دو انتهاست: filtfilt با بازتاب فرد و FFT با صفرگذاری"
