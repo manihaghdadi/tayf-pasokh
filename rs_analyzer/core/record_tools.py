@@ -393,7 +393,7 @@ def filter_motion(
     SciPy's ``filtfilt`` contract (a forward-backward pass squares the magnitude),
     so a corner means the same frequency in both paths.  The -3 dB point of the
     combined response is where ``|H|^4 = 1/2``, i.e. ``(sqrt(2)-1)^(1/2n)`` times
-    the corner: 0.896x for a low-pass and 1.12x for a high-pass at order 4
+    the corner: 0.90x for a low-pass and 1.12x for a high-pass at order 4
     (order 2: 0.80x and 1.25x).
 
     The FFT path zero-pads both sides (``1.5 * order / f_c`` seconds each, ``f_c``

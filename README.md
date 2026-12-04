@@ -287,7 +287,7 @@ spectrum_app/
   the filter that is actually applied** (gain 0.5 at the corner, not 0.707): that is
   SciPy's `filtfilt` contract, so a corner means the same frequency in both paths.
   The -3 dB point of the combined response is `(sqrt(2)-1)^(1/2n)` times the corner —
-  0.896x a low-pass corner and 1.12x a high-pass corner at order 4 (order 2: 0.80x
+  0.90x a low-pass corner and 1.12x a high-pass corner at order 4 (order 2: 0.80x
   and 1.25x) — which is why a low-pass here keeps slightly less than the half-power
   band a single-pass Butterworth would keep.
 - The executable and the installer carry **no code signature**; Windows may show SmartScreen.

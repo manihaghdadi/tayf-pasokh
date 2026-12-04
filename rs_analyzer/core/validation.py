@@ -419,7 +419,7 @@ def _baseline_correction_drift() -> Check:
 
 
 def _filter_methods_agree() -> Check:
-    """The filtfilt and FFT Butterworth paths must agree away from the ends."""
+    """The filtfilt and FFT paths must agree away from the ends and at the corner."""
     motion = synthetic_motion(duration=30.0, dt=0.01, seed=6)
     filtfilt = filter_motion(motion, low=0.5, high=20.0, order=4, method="filtfilt")
     spectrum = filter_motion(motion, low=0.5, high=20.0, order=4)
