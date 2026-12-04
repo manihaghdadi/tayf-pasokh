@@ -283,6 +283,13 @@ spectrum_app/
   a single-pass magnitude would fail at 0.707). Both still inherit whatever edge the
   record itself has, and the first and last samples of a filtered record are the least
   trustworthy.
+- In both filter paths `low` and `high` are the **half-amplitude (-6 dB) corners of
+  the filter that is actually applied** (gain 0.5 at the corner, not 0.707): that is
+  SciPy's `filtfilt` contract, so a corner means the same frequency in both paths.
+  The -3 dB point of the combined response is `(sqrt(2)-1)^(1/2n)` times the corner —
+  0.896x a low-pass corner and 1.12x a high-pass corner at order 4 (order 2: 0.80x
+  and 1.25x) — which is why a low-pass here keeps slightly less than the half-power
+  band a single-pass Butterworth would keep.
 - The executable and the installer carry **no code signature**; Windows may show SmartScreen.
 - **No comparison against a reference program (e.g. SeismoSignal) has been performed yet.**
   Validation is against closed-form solutions, `gmspy` and OpenSees.

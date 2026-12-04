@@ -135,8 +135,20 @@ class RecordPage(QWidget):
         self.high_edit = num_edit("", frame)
         self.high_edit.setPlaceholderText("25")
         self.order_edit = num_edit("4", frame, 70)
-        field(filter_grid, 0, "فرکانس پایین (Hz)", self.low_edit, "خالی بگذارید تا بالاگذر نباشد")
-        field(filter_grid, 1, "فرکانس بالا (Hz)", self.high_edit, "خالی بگذارید تا پایین‌گذر نباشد")
+        field(
+            filter_grid,
+            0,
+            "فرکانس پایین (Hz)",
+            self.low_edit,
+            "نقطهٔ نیم‌دامنه (−۶ dB)؛ خالی بگذارید تا بالاگذر نباشد",
+        )
+        field(
+            filter_grid,
+            1,
+            "فرکانس بالا (Hz)",
+            self.high_edit,
+            "نقطهٔ نیم‌دامنه (−۶ dB)؛ خالی بگذارید تا پایین‌گذر نباشد",
+        )
         field(filter_grid, 2, "مرتبه", self.order_edit)
         self.filter_method = QComboBox(frame)
         self.filter_method.addItems(["filtfilt (زمانی، صفر فاز)", "FFT (دامنهٔ باترورث)"])
@@ -194,7 +206,8 @@ class RecordPage(QWidget):
                 "PGV و PGD با انتگرال دقیق رکورد خطی‌شده (بدون خطای گسسته‌سازی "
                 "خود انتگرال) به‌دست می‌آیند؛ ولی رکورد دارای دریفت همچنان دریفت "
                 "دارد، پس برای صفر شدن سرعت و جابه‌جایی انتهایی تصحیح خط مبنا را "
-                "فعال کنید. هر دو روش فیلتر صفر فازند.",
+                "فعال کنید. هر دو روش فیلتر صفر فازند و فرکانس‌های داده‌شده نقطهٔ "
+                "نیم‌دامنهٔ (−۶ dB) فیلتر اعمال‌شده‌اند؛ همان قرارداد filtfilt.",
                 footer,
             )
         )
