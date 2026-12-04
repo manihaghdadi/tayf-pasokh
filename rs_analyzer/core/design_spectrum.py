@@ -183,7 +183,13 @@ def build_2800_spectrum(
     """Full Standard 2800 design spectrum from the rock accelerations.
 
     ``ss`` and ``s1`` are the 5 %-damped spectral accelerations on rock at the
-    short period and at 1 s (units of g); ``importance`` is ``Ie``.
+    short period and at 1 s (units of g).
+
+    The spectrum is the standard one (Ie = 1): the importance factor ``Ie``
+    does **not** change Sa, SDS or SD1.  In Standard 2800 ``Ie`` enters only
+    in ``C = Sa*Ie/Ru`` and in the seismic design group (table 6-2, from
+    ``Ie*SDS`` and ``Ie*SD1``).  The argument is therefore only stored in
+    ``meta`` (``ie``, ``sds_ie``, ``sd1_ie``) for those later uses.
     """
     if not (ss > 0) or not (s1 > 0):
         raise ValueError("Ss و S1 باید مثبت باشند.")
@@ -200,8 +206,8 @@ def build_2800_spectrum(
     f1 = table_value(tables["f1"], soil, s1)
     sms = fs * ss
     sm1 = f1 * s1
-    sds = DESIGN_FACTOR * sms * importance
-    sd1 = DESIGN_FACTOR * sm1 * importance
+    sds = DESIGN_FACTOR * sms
+    sd1 = DESIGN_FACTOR * sm1
     tl = float(coefficients.get("tl", DEFAULT_TL))
     return design_spectrum_sds_sd1(
         periods,
@@ -213,6 +219,9 @@ def build_2800_spectrum(
             "s1": float(s1),
             "soil": soil,
             "importance": float(importance),
+            "ie": float(importance),
+            "sds_ie": float(sds * importance),
+            "sd1_ie": float(sd1 * importance),
             "fs": fs,
             "f1": f1,
             "sms": sms,

@@ -173,7 +173,7 @@ class DesignPage(QWidget):
             cards.addWidget(widget)
         body.addLayout(cards)
         self.design_panel = ChartPanel(results, min_height=320)
-        self.design_panel.set_title_fa("طیف طرح استاندارد ۲۸۰۰")
+        self.design_panel.set_title_fa("طیف طرح استاندارد ۲۸۰۰ (بدون ضریب اهمیت)")
         body.addWidget(self.design_panel, 1)
         lay.addWidget(results, 1)
         return page
@@ -213,13 +213,19 @@ class DesignPage(QWidget):
         self.design_cards["sds"].set_value(f"{design.sds:.4f}")
         self.design_cards["sd1"].set_value(f"{design.sd1:.4f}")
         self.design_cards["pga"].set_value(f"{design.meta.get('pga_site_g', 0.0):.4f}")
-        self.design_warning.setText(
+        ie_note = (
+            f"ضریب اهمیت Ie = {importance:g} روی نمودار طیف اثر ندارد (طیف برای Ie = 1 است)؛ "
+            f"فقط در C = Sa·Ie/Ru و گروه طراحی لرزه‌ای (جدول ۶-۲) به کار می‌رود: "
+            f"Ie·SDS = {design.meta['sds_ie']:.4f} g، Ie·SD1 = {design.meta['sd1_ie']:.4f} g."
+        )
+        unverified_note = (
             "ضرایب F1 برای خاک نوع "
             f"{soil} در فایل ضرایب «نیازمند بازبینی» علامت خورده‌اند؛ "
-            "پیش از استفادهٔ طراحی آن را با متن رسمی مقایسه کنید."
+            "پیش از استفادهٔ طراحی آن را با متن رسمی مقایسه کنید. "
             if design.meta.get("unverified")
             else ""
         )
+        self.design_warning.setText(unverified_note + ie_note)
 
         canvas = self.design_panel.canvas
         canvas.clear_axes()

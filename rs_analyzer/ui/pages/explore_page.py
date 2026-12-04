@@ -27,7 +27,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...core.engine import G, MotionData, SdofResponse, newmark_beta
+from ...core.engine import (
+    G,
+    MotionData,
+    SdofResponse,
+    exact_sdof_response,
+    exact_spectrum,
+)
 from ..theme import PALETTE
 from ..widgets.cards import StatCard, section_title
 from ..widgets.chart import ChartPanel
@@ -279,15 +285,14 @@ class ExplorePage(QWidget):
             self._show_empty()
             return
         zeta = self._zeta_percent() / 100.0
-        t_min = max(0.05, 3.0 * motion.dt)
+        # exact (piecewise-linear) solution: valid for any period, the record
+        # is refined internally, so no t_min >= 3 dt restriction is needed
+        t_min = 0.05
         t_max = max(t_min * 4.0, min(6.0, max(1.0, 0.5 * motion.duration)))
         periods = np.linspace(t_min, t_max, SPECTRUM_POINTS)
-        acc = motion.acc_ms2()
-        psa = np.empty(periods.size)
-        for index, period in enumerate(periods):
-            response = newmark_beta(acc, motion.dt, float(period), zeta)
-            w = 2.0 * math.pi / float(period)
-            psa[index] = w * w * float(np.max(np.abs(response.u))) / G
+        sd, _sv, _sa = exact_spectrum(motion.acc_ms2(), motion.dt, periods, zeta)
+        w = 2.0 * math.pi / periods
+        psa = w * w * sd / G
         self._periods = periods
         self._psa_g = psa
         self._recompute()
@@ -300,7 +305,7 @@ class ExplorePage(QWidget):
         period = float(self.period_spin.value())
         zeta = self._zeta_percent() / 100.0
         try:
-            response = newmark_beta(motion.acc_ms2(), motion.dt, period, zeta)
+            response = exact_sdof_response(motion.acc_ms2(), motion.dt, period, zeta)
         except ValueError as exc:
             self.status_message.emit(str(exc))
             return

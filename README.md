@@ -11,7 +11,7 @@ Excel, HTML and **PDF**, and the same engine runs from a **command line** for ba
 The user interface is Persian and right-to-left; every plot and result is displayed
 inside the application itself.
 
-**Version:** 2.4.0
+**Version:** 2.4.1
 
 [English](README.md) | [فارسی](README_FA.md)
 
@@ -216,7 +216,7 @@ baseline correction (degrees 0–2, optionally on displacement) and a 5 % cosine
 the record tools, a per-user Windows installer built with Inno Setup, nine new dialog and
 file-export tests, and a benchmark with `docs/PERFORMANCE.md`.
 
-Current result: **82 tests, all passing**.
+Run `python -m unittest discover -s tests -v` (the GUI tests need PySide6; the El Centro tests need `samples/el_centro_1940_ns.csv`). The test count changes between releases, so no fixed number is quoted here.
 
 ## Build the Windows executable
 

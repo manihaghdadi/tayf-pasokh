@@ -48,8 +48,10 @@ class Standard2800Test(unittest.TestCase):
                        self.coefficients["soil_tables"]["fs"]["rows"]["II"])
         f1 = np.interp(s1, self.coefficients["soil_tables"]["f1"]["x"],
                        self.coefficients["soil_tables"]["f1"]["rows"]["II"])
-        self.assertAlmostEqual(design.sds, DESIGN_FACTOR * fs * ss * ie, places=12)
-        self.assertAlmostEqual(design.sd1, DESIGN_FACTOR * f1 * s1 * ie, places=12)
+        # Ie is NOT part of the spectrum (it enters only C = Sa*Ie/Ru and table 6-2)
+        self.assertAlmostEqual(design.sds, DESIGN_FACTOR * fs * ss, places=12)
+        self.assertAlmostEqual(design.sd1, DESIGN_FACTOR * f1 * s1, places=12)
+        self.assertAlmostEqual(design.meta["sds_ie"], design.sds * ie, places=12)
         self.assertAlmostEqual(design.t0, 0.2 * design.sd1 / design.sds, places=12)
         self.assertAlmostEqual(design.ts, design.sd1 / design.sds, places=12)
         self.assertEqual(design.tl, 6.0)
@@ -73,19 +75,22 @@ class Standard2800Test(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_2800_spectrum([0.1], 0.5, 0.2, "VI", 1.0, self.coefficients)
 
-    def test_transcribed_cells_are_flagged(self) -> None:
-        design = build_2800_spectrum(
-            [0.1], 0.5, 0.25, "IV", 1.0, self.coefficients
-        )
-        self.assertIn("unverified", design.meta)
-        self.assertTrue(design.meta["unverified"])
+    def test_unverified_cells_are_reported_when_listed(self) -> None:
+        # the shipped file has been re-extracted and compared with the code text,
+        # so nothing is flagged; a user-edited file can still flag cells.
+        flagged = dict(self.coefficients, unverified=["f1:IV"])
+        design = build_2800_spectrum([0.1], 0.5, 0.25, "IV", 1.0, flagged)
+        self.assertEqual(design.meta["unverified"], ["f1"])
+        clean = build_2800_spectrum([0.1], 0.5, 0.25, "IV", 1.0, self.coefficients)
+        self.assertEqual(clean.meta["unverified"], [])
 
     def test_site_pga_uses_the_rock_ratio(self) -> None:
         design = build_2800_spectrum(
             [0.1], 0.5, 0.2, "II", 1.0, self.coefficients
         )
         pga = design.meta["pga_site_g"]
-        self.assertAlmostEqual(pga, 0.4 * 0.5 * 1.0, places=12)
+        # PGA(rock) = 0.4*0.5 = 0.2 g -> FPGA(II, 0.2) = 1.2 (table 2-3)
+        self.assertAlmostEqual(pga, 0.2 * 1.2, places=12)
 
 
 class StatisticsAndCombinationTest(unittest.TestCase):

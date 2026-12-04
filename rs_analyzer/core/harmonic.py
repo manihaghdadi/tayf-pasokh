@@ -190,16 +190,27 @@ def solve_base_excitation(
     omega_exc: float,
     **kwargs,
 ) -> HarmonicResult:
-    """Harmonic *base* acceleration ``a_g = a0 sin(Omega t)``.
+    """Relative displacement ``u`` for a harmonic base acceleration.
 
-    The equation ``u'' + 2 zeta w u' + w^2 u = -a_g`` is the same as a force
-    ``p(t) = -m a_g(t)`` on the mass, so the equivalent force amplitude is
-    ``p0 = m a0`` with a sign flip; the response amplitude is unchanged but the
-    phase is shifted by 180 degrees.
+    ``a_g(t) = a0 sin(Omega t)`` gives ``u'' + 2 zeta w u' + w^2 u = -a_g``,
+    i.e. the force problem with ``p(t) = -m a0 sin(Omega t)``.  The solution is
+    therefore **minus** the one for ``+m a0 sin(Omega t)``: every displacement
+    array is negated (initial conditions ``u0``/``v0`` are given for ``u`` and
+    are negated before the call so they come out unchanged).
+
+    ``amplitude``, ``dynamic_factor``, ``peak_u`` and ``static_deflection``
+    (= ``m a0 / k`` as a magnitude) are not affected by the sign.
+    ``phase_deg`` is the lag of ``u`` behind the effective force
+    ``-m a_g(t)``; relative to ``a_g`` itself ``u`` is shifted by a further 180
+    degrees.
     """
     if not (base_amplitude > 0):
         raise ValueError("دامنه شتاب پایه باید مثبت باشد.")
-    return solve_harmonic(
+    kwargs = dict(kwargs)
+    for key in ("u0", "v0"):
+        if key in kwargs:
+            kwargs[key] = -float(kwargs[key])
+    forced = solve_harmonic(
         mass,
         stiffness,
         zeta,
@@ -207,6 +218,10 @@ def solve_base_excitation(
         omega_exc=omega_exc,
         **kwargs,
     )
+    forced.u_total = -forced.u_total
+    forced.u_steady = -forced.u_steady
+    forced.u_transient = -forced.u_transient
+    return forced
 
 
 def frequency_response_table(

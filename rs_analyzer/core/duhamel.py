@@ -33,37 +33,54 @@ class DuhamelResult:
     b_integral: np.ndarray
     method: str
     dt: float
+    ab_overflow: bool = False
 
     @property
     def peak_u(self) -> float:
         return float(np.max(np.abs(self.u)))
 
 
-def _cumulative_trapezoid(y: np.ndarray, dt: float) -> np.ndarray:
-    out = np.zeros(y.size, dtype=float)
-    if y.size > 1:
-        out[1:] = np.cumsum(0.5 * (y[1:] + y[:-1]) * dt)
+# The textbook A(t), B(t) carry the growing factor e^(+zeta w tau); for large
+# zeta*w*t they overflow (u itself is fine because it is multiplied by
+# e^(-zeta w t)).  The integrals are therefore accumulated in the *decayed*
+# frame  D(t) = e^(-zeta w t) * integral(...)  with the recursion below, which
+# is algebraically identical to the same quadrature rule applied to the growing
+# integrand but never leaves the range of a float.
+_EXP_LIMIT = 700.0  # exp() overflows a float64 at about 709
+
+
+def _decayed_trapezoid(f: np.ndarray, dt: float, a: float) -> np.ndarray:
+    """D_n = e^(-zeta w t_n) * trapezoid(f(tau) e^(zeta w tau)) on 0..t_n."""
+    n = f.size
+    out = np.zeros(n, dtype=float)
+    r = math.exp(-a)
+    half = 0.5 * dt
+    acc = 0.0
+    for i in range(1, n):
+        acc = r * acc + half * (r * f[i - 1] + f[i])
+        out[i] = acc
     return out
 
 
-def _cumulative_simpson(y: np.ndarray, dt: float) -> np.ndarray:
-    """Composite Simpson on completed pairs of intervals, trapezoid on the tail.
+def _decayed_simpson(f: np.ndarray, dt: float, a: float) -> np.ndarray:
+    """Composite Simpson on completed pairs, trapezoid on an odd last interval.
 
-    For an even number of intervals Simpson's rule is used; when the running
-    count is odd the last interval is added with the trapezoidal rule so the
-    result stays continuous (the documented behaviour of the page).
+    Same layout as before: at an even index the Simpson total of the completed
+    panels; at an odd index that total plus one trapezoid interval (the
+    interval is not folded into the Simpson total, so it is never counted twice).
     """
-    n = y.size
+    n = f.size
     out = np.zeros(n, dtype=float)
+    r1 = math.exp(-a)
+    r2 = math.exp(-2.0 * a)
     simpson = 0.0
     for i in range(1, n):
         if i % 2 == 1:
-            # The last interval of an odd run is not part of a Simpson panel;
-            # add it to the Simpson total without folding it back in, or the
-            # interval would be counted twice.
-            out[i] = simpson + 0.5 * dt * (y[i - 1] + y[i])
+            out[i] = r1 * simpson + 0.5 * dt * (r1 * f[i - 1] + f[i])
         else:
-            simpson += dt / 3.0 * (y[i - 2] + 4.0 * y[i - 1] + y[i])
+            simpson = r2 * simpson + dt / 3.0 * (
+                r2 * f[i - 2] + 4.0 * r1 * f[i - 1] + f[i]
+            )
             out[i] = simpson
     return out
 
@@ -78,7 +95,12 @@ def duhamel_response(
     v0: float = 0.0,
     method: str = "trapezoid",
 ) -> DuhamelResult:
-    """Response ``u(t)`` to a force history sampled at a constant ``dt``."""
+    """Response ``u(t)`` to a force history sampled at a constant ``dt``.
+
+    ``a_integral``/``b_integral`` are the textbook ``A(t)`` and ``B(t)``; where
+    ``zeta*w*t`` is so large that they cannot be represented (> e^700) they are
+    ``NaN`` and ``ab_overflow`` is ``True``.  ``u`` is unaffected.
+    """
     if not (mass > 0 and stiffness > 0):
         raise ValueError("جرم و سختی باید مثبت باشند.")
     if not (0.0 <= zeta < 1.0):
@@ -95,20 +117,34 @@ def duhamel_response(
     w = math.sqrt(stiffness / mass)
     wd = w * math.sqrt(max(1.0 - zeta * zeta, 0.0))
     t = np.arange(p.size, dtype=float) * dt
+    a = zeta * w * dt
 
-    integrand_a = p * np.exp(zeta * w * t) * np.cos(wd * t)
-    integrand_b = p * np.exp(zeta * w * t) * np.sin(wd * t)
-    integrator = _cumulative_trapezoid if method == "trapezoid" else _cumulative_simpson
-    a_int = integrator(integrand_a, dt) / (mass * wd)
-    b_int = integrator(integrand_b, dt) / (mass * wd)
+    integrator = _decayed_trapezoid if method == "trapezoid" else _decayed_simpson
+    dc = integrator(p * np.cos(wd * t), dt, a) / (mass * wd)
+    ds = integrator(p * np.sin(wd * t), dt, a) / (mass * wd)
 
+    # u = e^(-zeta w t) [A sin(wd t) - B cos(wd t)] = Dc sin(wd t) - Ds cos(wd t)
+    u = dc * np.sin(wd * t) - ds * np.cos(wd * t)
     decay = np.exp(-zeta * w * t)
-    u = decay * (a_int * np.sin(wd * t) - b_int * np.cos(wd * t))
     u = u + decay * (
         u0 * np.cos(wd * t) + (v0 + zeta * w * u0) / wd * np.sin(wd * t)
     )
+
+    growth_arg = zeta * w * t
+    safe = growth_arg <= _EXP_LIMIT
+    a_int = np.full(p.size, np.nan)
+    b_int = np.full(p.size, np.nan)
+    growth = np.exp(np.where(safe, growth_arg, 0.0))
+    a_int[safe] = (dc * growth)[safe]
+    b_int[safe] = (ds * growth)[safe]
     return DuhamelResult(
-        time=t, u=u, a_integral=a_int, b_integral=b_int, method=method, dt=dt
+        time=t,
+        u=u,
+        a_integral=a_int,
+        b_integral=b_int,
+        method=method,
+        dt=dt,
+        ab_overflow=bool(np.any(~safe)),
     )
 
 

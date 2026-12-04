@@ -145,6 +145,10 @@ def cmd_design(args: argparse.Namespace) -> int:
         f"T0 = {design.t0:.4f} s، Ts = {design.ts:.4f} s، "
         f"PGA سطح زمین = {design.meta.get('pga_site_g', 0.0):.4f} g"
     )
+    print(
+        f"(طیف برای Ie = 1 است؛ Ie = {importance:g} فقط در C = Sa·Ie/Ru و جدول ۶-۲: "
+        f"Ie·SDS = {design.meta['sds_ie']:.4f}، Ie·SD1 = {design.meta['sd1_ie']:.4f})"
+    )
     print(f"طیف در {target} نوشته شد.")
     return 0
 

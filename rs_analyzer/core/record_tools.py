@@ -314,6 +314,13 @@ def filter_motion(
     The filter is non-causal (the same magnitude a forward-backward
     ``filtfilt`` Butterworth has), so no phase shift is introduced.  Frequencies
     are in Hz; ``low``/``high`` may be ``None`` for a one-sided filter.
+
+    The record is zero-padded on both sides before the FFT (``1.5 * order /
+    f_c`` seconds each, ``f_c`` the lowest corner given) and trimmed
+    afterwards.  Without padding the FFT treats the record as periodic and the
+    filter's ringing wraps from one end to the other.  The padding does not
+    remove the end effects of filtering a record that does not start and end
+    near zero; no baseline correction is applied here either.
     """
     nyquist = 0.5 / motion.dt
     if low is not None and not (0 < low < nyquist):
@@ -326,10 +333,15 @@ def filter_motion(
         raise ValueError("حداقل یکی از فرکانس‌های پایین یا بالا لازم است.")
 
     n = motion.n
-    spectrum = np.fft.rfft(motion.acc_g)
-    freqs = np.fft.rfftfreq(n, motion.dt)
+    corner = low if low is not None else high
+    pad = int(np.ceil(1.5 * max(1, int(order)) / (corner * motion.dt)))
+    total = n + 2 * pad
+    padded = np.zeros(total)
+    padded[pad : pad + n] = motion.acc_g
+    spectrum = np.fft.rfft(padded)
+    freqs = np.fft.rfftfreq(total, motion.dt)
     spectrum *= butterworth_magnitude(freqs, low, high, order)
-    filtered = np.fft.irfft(spectrum, n=n)
+    filtered = np.fft.irfft(spectrum, n=total)[pad : pad + n]
 
     label = "فیلتر "
     if low is not None and high is not None:

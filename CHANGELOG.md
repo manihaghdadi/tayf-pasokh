@@ -1,5 +1,14 @@
 # تاریخچهٔ تغییرات — طیف‌پاسخ
 
+## 2.4.1
+- Fixed: Fs/F1/FPGA tables of Standard 2800 were stored in printed (descending) order but read as ascending; re-extracted with tools/extract_2800_tables.py.
+- Fixed: Ie no longer multiplies SDS/SD1 (kept in meta as sds_ie/sd1_ie).
+- Fixed: solve_base_excitation returned u with the wrong sign (equation has -a_g).
+- Fixed: explore page used Newmark at raw dt; now the exact solver.
+- Fixed: filter_motion zero-pads before the FFT (no wrap-around ringing).
+- Fixed: Duhamel integrals no longer overflow for large zeta*w*t (A/B are NaN beyond e^700; u is unaffected).
+- Added: warning for points_per_period < 16; tests/test_2800_tables.py, tests/test_engine_fixes.py.
+
 ## ۲٫۴٫۰ — ۲۰۲۶/۱۲/۰۲
 
 نسخهٔ «تحلیل جدی‌تر»: طیف طرح استاندارد ۲۸۰۰ با ضرایب واقعی، تحلیل غیرخطی،
