@@ -101,13 +101,53 @@ class PageTests(unittest.TestCase):
         self.assertEqual(page.tabs.count(), 3)
 
     def test_duhamel_page_agrees_with_the_exact_solution(self) -> None:
+        # The built-in triangular pulse on the 0.002 s page grid.  Duhamel is an
+        # approximation there, but the exact history is reported on the same grid,
+        # so the two curves must agree to a fraction of a percent (measured 0.013 %);
+        # the 5 % bound of the old test could not see a broken comparison.
         page = self.window.duhamel
         self.window.navigate("duhamel")
+        page.manual_check.setChecked(False)
+        page.mass_edit.setText("1000")
+        page.stiff_edit.setText("400000")
+        page.zeta_edit.setText("5")
+        page.dt_edit.setText("0.002")
+        page.kind_combo.setCurrentIndex(0)
+        page.amp_edit.setText("8000")
+        page.duration_edit.setText("3")
+        page.rise_edit.setText("1")
+        page.decay_edit.setText("2")
         page.compute()
         self.assertIsNotNone(page._duhamel)
         self.assertGreater(page.table.rowCount(), 10)
         error = float(page.cards["error"].value_label.text())
-        self.assertLess(error, 5.0)
+        self.assertLess(error, 0.1, msg=f"exact vs Duhamel differs by {error} %")
+
+    def test_duhamel_page_compares_the_002s_table_where_the_peak_is(self) -> None:
+        # Regression: solving the exact history only at the 0.02 s table nodes and
+        # joining them with straight lines showed a fake error of about 9 % for a
+        # correct solver.  The exact history must exist on the comparison grid, and
+        # the disagreement with Duhamel must stay a fraction of a percent.
+        page = self.window.duhamel
+        self.window.navigate("duhamel")
+        page.mass_edit.setText("1000")
+        page.stiff_edit.setText("400000")
+        page.zeta_edit.setText("5")
+        page.dt_edit.setText("0.002")
+        page.manual_check.setChecked(True)
+        page.manual_edit.setPlainText("0.02, 20\n0.04, 40\n0.06, 120")
+        try:
+            page.compute()
+            self.assertIsNotNone(page._duhamel)
+            self.assertIsNotNone(page._exact)
+            # not only the four table rows: every comparison node has an exact value
+            self.assertGreater(page._exact.time.size, 4)
+            self.assertGreaterEqual(page._exact.time.size, page._duhamel.time.size)
+            error = float(page.cards["error"].value_label.text())
+            self.assertLess(error, 0.5, msg=f"exact vs Duhamel differs by {error} %")
+        finally:
+            page.manual_check.setChecked(False)
+            page.compute()
 
     def test_time_history_page_fills_three_panels(self) -> None:
         page = self.window.time_history
