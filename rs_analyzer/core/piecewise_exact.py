@@ -72,9 +72,17 @@ def piecewise_linear_response(
     v[0] = float(v0)
     a_rel[0] = q[0] - 2.0 * zeta * w * v[0] - w * w * u[0]
 
+    # The comparison grid of the Duhamel page repeats one table step thousands of
+    # times, so the coefficients (which only depend on dt for this oscillator) are
+    # computed once per distinct step instead of once per interval.
+    coeffs: dict[float, tuple[float, ...]] = {}
     for i in range(t.size - 1):
         dt = float(t[i + 1] - t[i])
-        a11, a12, a21, a22, b11, b12, b21, b22 = _coefficients(dt, w, zeta)
+        matrix = coeffs.get(dt)
+        if matrix is None:
+            matrix = _coefficients(dt, w, zeta)
+            coeffs[dt] = matrix
+        a11, a12, a21, a22, b11, b12, b21, b22 = matrix
         u_new = a11 * u[i] + a12 * v[i] + b11 * q[i] + b12 * q[i + 1]
         v_new = a21 * u[i] + a22 * v[i] + b21 * q[i] + b22 * q[i + 1]
         u[i + 1] = u_new

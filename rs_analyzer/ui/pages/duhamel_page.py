@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...core.duhamel import duhamel_response, pulses
+from ...core.force_spectrum import envelope_spectra
 from ...core.motion import parse_number
 from ...core.piecewise_exact import piecewise_linear_response
 from ..theme import PALETTE
@@ -37,8 +38,6 @@ class DuhamelPage(QWidget):
         super().__init__(parent)
         self._duhamel = None
         self._exact = None
-        self._p = None
-        self._t = None
         self._force_uniform = None
 
         root = QHBoxLayout(self)
@@ -70,6 +69,11 @@ class DuhamelPage(QWidget):
         self.decay_edit = num_edit("2", frame)
         self.method_combo = QComboBox(frame)
         self.method_combo.addItems(["ذوزنقه (trapezoid)", "سیمپسون (simpson)"])
+        self.env_zeta_edit = num_edit("5", frame)
+        self.env_tmin_edit = num_edit("0.05", frame)
+        self.env_tmax_edit = num_edit("3", frame)
+        self.env_n_edit = num_edit("120", frame)
+        self.env_tail_edit = num_edit("0", frame)
 
         field(grid, 0, "جرم m (kg)", self.mass_edit)
         field(grid, 1, "سختی k (N/m)", self.stiff_edit)
@@ -81,6 +85,11 @@ class DuhamelPage(QWidget):
         field(grid, 7, "زمان اوج (s)", self.rise_edit)
         field(grid, 8, "زمان پایان (s)", self.decay_edit)
         field(grid, 9, "روش انتگرال", self.method_combo)
+        field(grid, 10, "پوش: میرایی‌ها ζ (٪) با ویرگول", self.env_zeta_edit)
+        field(grid, 11, "پوش: دورهٔ کمینه (s)", self.env_tmin_edit)
+        field(grid, 12, "پوش: دورهٔ بیشینه (s)", self.env_tmax_edit)
+        field(grid, 13, "پوش: تعداد دوره‌ها", self.env_n_edit)
+        field(grid, 14, "پوش: ارتعاش آزاد پس از جدول (s)", self.env_tail_edit)
         lay.addLayout(grid)
 
         self.manual_check = QCheckBox("جدول دستی (t, p در هر خط)", frame)
@@ -110,7 +119,13 @@ class DuhamelPage(QWidget):
         lay.addWidget(
             hint(
                 "روش پله‌به‌پله برای بار خطی بین نقاط، حل دقیق است و به گام زمانی "
-                "وابسته نیست؛ روش دوهامل تقریبی است و با ریزتر شدن گام به آن نزدیک می‌شود.",
+                "وابسته نیست؛ روش دوهامل تقریبی است و با ریزتر شدن گام به آن نزدیک می‌شود. "
+                "پوش: برای هر دوره T کل تاریخچه حل می‌شود و فقط بیشینهٔ جابه‌جایی، "
+                "سرعت و شتاب برداشته می‌شود؛ پوش‌ها برای چند ζ رسم می‌شوند. "
+                "جدول پوش باید گام زمانی ثابت داشته باشد (مثلاً هر ۰٫۰۲ ثانیه). "
+                "اگر جدول شتاب زمین است، جرم را ۱ بگذارید. "
+                "پوش فقط بیشینه را داخل جدول می‌جوید؛ برای رکوردی که نزدیک صفر تمام می‌شود، "
+                "مدت «ارتعاش آزاد پس از جدول» را (مثلاً برابر بزرگ‌ترین T) بگذارید.",
                 frame,
             )
         )
@@ -138,6 +153,16 @@ class DuhamelPage(QWidget):
         self.ab_panel.set_title_fa("انتگرال‌های A(t) و B(t)")
         self.tabs.addTab(self.u_panel, "پاسخ u(t)")
         self.tabs.addTab(self.ab_panel, "A(t) و B(t)")
+        self.env_panels = {}
+        for key, title, tab in (
+            ("disp", "پوش جابه‌جایی: بیشینهٔ |u| در برابر دوره", "پوش جابه‌جایی"),
+            ("vel", "پوش سرعت: بیشینهٔ |u̇| در برابر دوره", "پوش سرعت"),
+            ("acc", "پوش شتاب: بیشینهٔ |2ζω·u̇ + ω²·u| در برابر دوره", "پوش شتاب"),
+        ):
+            panel = ChartPanel(frame, min_height=240)
+            panel.set_title_fa(title)
+            self.env_panels[key] = panel
+            self.tabs.addTab(panel, tab)
         lay.addWidget(self.tabs, 1)
 
         self.table = table(
@@ -200,7 +225,13 @@ class DuhamelPage(QWidget):
         t = np.asarray(times)
         if not np.all(np.diff(t) > 0):
             raise ValueError("زمان‌های جدول باید اکیداً صعودی باشند.")
-        return t, np.asarray(values)
+        p = np.asarray(values)
+        if t[0] > 1e-12:
+            # every method starts from rest at t = 0 (the exact solver would
+            # otherwise start at t[0] while Duhamel starts at 0 with p[0])
+            t = np.concatenate([[0.0], t])
+            p = np.concatenate([[0.0], p])
+        return t, p
 
     def compute(self) -> None:
         try:
@@ -220,14 +251,20 @@ class DuhamelPage(QWidget):
             duh = duhamel_response(
                 uniform_p, dt, mass, stiffness, zeta, method=method
             )
-            exact = piecewise_linear_response(t, p, mass, stiffness, zeta)
+            # The load is linear between table points, so refining the table to
+            # the comparison grid does not change the exact solution; it only
+            # makes the solver report it between the nodes too.  Solving at the
+            # table nodes alone and joining them by straight lines would show the
+            # (convex) response as a polyline and fake an error of several percent.
+            fine_t = np.unique(np.round(np.concatenate([uniform_t, t]), 12))
+            fine_p = np.interp(fine_t, t, p, left=p[0], right=p[-1])
+            exact = piecewise_linear_response(fine_t, fine_p, mass, stiffness, zeta)
         except ValueError as exc:
             QMessageBox.warning(self, "ورودی نامعتبر", str(exc))
             return
 
         self._duhamel = duh
         self._exact = exact
-        self._t, self._p = t, p
         self._force_uniform = uniform_p
         exact_uniform = np.interp(uniform_t, exact.time, exact.u)
         peak_duh = duh.peak_u
@@ -241,14 +278,54 @@ class DuhamelPage(QWidget):
         self.cards["error"].set_value(f"{error_percent:.3g}")
         self.cards["time"].set_value(f"{uniform_t[int(np.argmax(np.abs(duh.u)))]:.3f}")
 
-        self._draw(duh, exact, exact_uniform)
-        self._fill_table(duh, uniform_p, exact_uniform)
+        self._draw(duh, exact)
+        self._fill_table(duh, uniform_p)
+        envelope_note = self._compute_envelope(t, p, mass)
         self.status_message.emit(
             f"دوهامل ({method}): بیشینه {peak_duh:.4g} m | حل دقیق: {peak_exact:.4g} m "
-            f"| اختلاف {error_percent:.2f}٪"
+            f"| اختلاف {error_percent:.2f}٪" + envelope_note
         )
 
-    def _draw(self, duh, exact, exact_uniform) -> None:  # noqa: ANN001
+    def _compute_envelope(self, t: np.ndarray, p: np.ndarray, mass: float) -> str:
+        """Peak-vs-period curves (three envelopes); never aborts the main run."""
+        for panel in self.env_panels.values():
+            panel.canvas.clear_axes()
+        try:
+            dampings = [
+                parse_number(part) / 100.0
+                for part in self.env_zeta_edit.text().replace("،", ",").split(",")
+                if part.strip()
+            ]
+            t_min = read_float(self.env_tmin_edit, "دورهٔ کمینه")
+            t_max = read_float(self.env_tmax_edit, "دورهٔ بیشینه")
+            count = int(read_float(self.env_n_edit, "تعداد دوره‌ها"))
+            if not (0 < t_min < t_max) or not (2 <= count <= 2000):
+                raise ValueError("بازهٔ دوره‌ها یا تعداد آن معتبر نیست.")
+            tail = read_float(self.env_tail_edit, "ارتعاش آزاد")
+            periods = np.linspace(t_min, t_max, count)
+            env = envelope_spectra(t, p, mass, dampings, periods, tail=tail)
+        except ValueError as exc:
+            for panel in self.env_panels.values():
+                panel.canvas.set_labels("", "", "")
+                panel.canvas.finalize(legend=False)
+            return f" | پوش محاسبه نشد: {exc}"
+        labels = {"disp": "بیشینهٔ |u| (m)", "vel": "بیشینهٔ |u̇| (m/s)", "acc": "بیشینهٔ شتاب (m/s²)"}
+        colors = [PALETTE["accent"], PALETTE["warning"], PALETTE["success"], PALETTE["navy_soft"]]
+        for key, panel in self.env_panels.items():
+            canvas = panel.canvas
+            canvas.set_labels("", "دورهٔ T (s)", labels[key])
+            for j, z in enumerate(env.dampings):
+                canvas.add_series(
+                    env.periods,
+                    env.curve(key, j),
+                    label=f"ζ = {100 * z:g}٪",
+                    color=colors[j % len(colors)],
+                    linewidth=1.6,
+                )
+            canvas.finalize(legend=True)
+        return ""
+
+    def _draw(self, duh, exact) -> None:  # noqa: ANN001
         canvas = self.u_panel.canvas
         canvas.clear_axes()
         canvas.set_labels("", "زمان (s)", "u (m)")
@@ -269,7 +346,7 @@ class DuhamelPage(QWidget):
         canvas_ab.add_series(duh.time, duh.b_integral, label="B(t)", color=PALETTE["warning"])
         canvas_ab.finalize(legend=True)
 
-    def _fill_table(self, duh, force, exact_uniform) -> None:  # noqa: ANN001
+    def _fill_table(self, duh, force) -> None:  # noqa: ANN001
         mass = read_float(self.mass_edit, "جرم")
         stiffness = read_float(self.stiff_edit, "سختی")
         zeta = read_float(self.zeta_edit, "میرایی") / 100.0
