@@ -274,6 +274,9 @@ spectrum_app/
   the `dt^2 (a_i - a_i+1) / 12` displacement term), so they carry no discretisation error of
   their own. A record whose baseline drifts still drifts: use the iterative PEER-style
   baseline correction (polynomial passes plus a zero-phase high-pass) on the record page.
+  **No baseline correction or filter is applied automatically**, and a displacement
+  integrated from a raw record (PGD) is not a reliable number; report PGD only after
+  the correction, and treat it as highly sensitive to the record's drift.
 - The band-pass filter has **two zero-phase implementations of the same filter**: the
   frequency-domain path multiplies the spectrum by the **squared** Butterworth magnitude
   (`|H|^2`, the gain of a forward-backward pass) and `filtfilt` runs that forward and
