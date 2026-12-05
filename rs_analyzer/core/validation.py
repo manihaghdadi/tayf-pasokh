@@ -359,21 +359,25 @@ def _mdof_modal_superposition() -> Check:
     response = mdof_newmark(
         motion.acc_ms2(), motion.dt, mass, spring, 0.05, modes=modal
     )
+    # Independent reference: every mode by the EXACT piecewise-linear solver
+    # (a Newmark reference at the same step would share the step error and the
+    # check could not see it).
+    t = np.arange(motion.n) * motion.dt
     roof = np.zeros(motion.n)
     for i in range(modal.n_modes):
-        q = newmark_beta(
+        q = exact_sdof_response(
             modal.participation[i] * motion.acc_ms2(),
             motion.dt,
             float(modal.periods[i]),
             0.05,
         )
-        roof = roof + modal.shapes[-1, i] * q.u
+        roof = roof + modal.shapes[-1, i] * np.interp(t, q.time, q.u)
     return Check(
         "برهم‌نهی مودال سازهٔ سه‌طبقه",
-        "Σ φ_i q_i(t) با q_i از حل مستقل یک‌درجه‌آزادی",
+        "Σ φ_i q_i(t) با q_i از حل دقیق (پاره‌خطی) یک‌درجه‌آزادی",
         float(np.max(np.abs(response.roof_disp))),
         float(np.max(np.abs(roof))),
-        0.1,
+        0.5,
         "m",
     )
 

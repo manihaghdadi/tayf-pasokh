@@ -89,16 +89,22 @@ class TimeHistoryTests(unittest.TestCase):
         response = mdof_newmark(
             motion.acc_ms2(), motion.dt, mass, spring, 0.05, modes=modal
         )
+        # Reference: EXACT piecewise-linear modal responses (a Newmark reference
+        # at the same step would repeat the step error and hide it).
+        from rs_analyzer.core.engine import exact_sdof_response
+
+        t = np.arange(motion.n) * motion.dt
         roof = np.zeros(motion.n)
         for i in range(modal.n_modes):
-            q = newmark_beta(
+            q = exact_sdof_response(
                 modal.participation[i] * motion.acc_ms2(),
                 motion.dt,
                 float(modal.periods[i]),
                 0.05,
             )
-            roof += modal.shapes[-1, i] * q.u
-        np.testing.assert_allclose(response.roof_disp, roof, atol=1e-9)
+            roof += modal.shapes[-1, i] * np.interp(t, q.time, q.u)
+        scale = float(np.max(np.abs(roof)))
+        self.assertLess(float(np.max(np.abs(response.roof_disp - roof))) / scale, 0.005)
 
     def test_story_shears_sum_to_the_base_shear(self) -> None:
         motion = synthetic_motion(duration=6.0, dt=0.01, seed=22)

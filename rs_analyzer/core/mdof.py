@@ -52,6 +52,8 @@ __all__ = [
     "parse_series",
 ]
 
+STEPS_PER_PERIOD = 20  # Newmark steps on the shortest period
+
 
 # ---------------------------------------------------------------------------
 # Input helpers
@@ -307,6 +309,36 @@ def mdof_newmark(
     modal = modes if modes is not None else modal_analysis(mass, stiff, damping)
     if modal.n_modes != n:
         raise ValueError("تعداد مودها با تعداد درجات آزادی برابر نیست.")
+    # Newmark (average acceleration) is stable for any step but its period
+    # elongation grows like (dt/T)^2/12 *(2 pi)^2; at the raw record step the
+    # higher modes of a frame are far from resolved.  The record is therefore
+    # refined by linear interpolation (the same assumption as the exact
+    # solver) so that the shortest period gets at least STEPS_PER_PERIOD
+    # steps; results are reported on the original time grid.
+    shortest = float(np.min(modal.periods))
+    factor = max(1, int(math.ceil(dt * STEPS_PER_PERIOD / shortest)))
+    if factor > 1:
+        fine_dt = dt / factor
+        fine_t = np.arange((ag.size - 1) * factor + 1) * fine_dt
+        fine_ag = np.interp(fine_t, np.arange(ag.size) * dt, ag)
+        fine = mdof_newmark(fine_ag, fine_dt, M, K, damping, modes=modal)
+        keep = slice(0, None, factor)
+        u_, v_, a_ = fine.u[:, keep], fine.v[:, keep], fine.a_rel[:, keep]
+        drift_ = fine.drift[:, keep]
+        shear_ = fine.story_shear[:, keep]
+        return MDOFResponse(
+            time=np.arange(ag.size, dtype=float) * dt,
+            u=u_,
+            v=v_,
+            a_rel=a_,
+            a_abs=a_ + ag[None, :],
+            drift=drift_,
+            story_shear=shear_,
+            base_shear=shear_[0],
+            modes=modal,
+            damping=float(modal.damping[0]),
+        )
+
     c_mat = modal.damping_matrix(mass)
     if not np.allclose(c_mat, c_mat.T, atol=1e-9):
         raise ValueError("ماتریس میرایی باید متقارن باشد.")  # pragma: no cover
