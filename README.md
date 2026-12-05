@@ -11,7 +11,7 @@ Excel, HTML and **PDF**, and the same engine runs from a **command line** for ba
 The user interface is Persian and right-to-left; every plot and result is displayed
 inside the application itself.
 
-**Version:** 2.4.2
+**Version:** 2.4.3
 
 [English](README.md) | [فارسی](README_FA.md)
 
@@ -81,6 +81,18 @@ zero).
 **Duhamel and piecewise-exact** — the Duhamel integral by trapezoidal or Simpson
 quadrature with the running integrals `A(t)`, `B(t)`, and the exact piecewise-linear
 solution (independent of the step size), compared side by side with a step table.
+
+**Response envelopes** — on the same page every period is solved exactly for the
+piecewise-linear load and only its peak is kept: three tabs draw peak `|u|`, peak
+`|u̇|` and peak `|2ζω·u̇ + ω²·u|` against period, one curve per damping ratio. The
+table must be equally spaced in time (0.02 s, say); a table that starts after
+t = 0 gets a zero lead point. Peaks are searched inside the table by default, and
+the *free vibration after the table (s)* field (default 0) appends that much zero
+load for a record that ends near zero; if the last load is not zero it ramps to
+zero over one step, which adds an impulse of `p_last·dt/2`. Enter a
+ground-acceleration table with `mass = 1`. The exact comparison is evaluated on
+the page grid as well as the table nodes, so a 0.02 s table no longer shows a fake
+~9 % error (it reads 0.2 %).
 
 **Earthquake time history and spectra** — response of one period to the record with
 `Sd/PSV/PSA`, peak marker and three-period comparison; PSA vs SA and PSV vs SV charts.
