@@ -49,7 +49,7 @@ class DuhamelPage(QWidget):
     # ------------------------------------------------------------------
     def _build_controls(self) -> QWidget:
         frame = card(self)
-        frame.setFixedWidth(350)
+        frame.setFixedWidth(390)
         lay = card_body(frame, "سیستم و تاریخچهٔ بار", scroll=True)
 
         grid = QGridLayout()
@@ -85,11 +85,13 @@ class DuhamelPage(QWidget):
         field(grid, 7, "زمان اوج (s)", self.rise_edit)
         field(grid, 8, "زمان پایان (s)", self.decay_edit)
         field(grid, 9, "روش انتگرال", self.method_combo)
-        field(grid, 10, "پوش: میرایی‌ها ζ (٪) با ویرگول", self.env_zeta_edit)
-        field(grid, 11, "پوش: دورهٔ کمینه (s)", self.env_tmin_edit)
-        field(grid, 12, "پوش: دورهٔ بیشینه (s)", self.env_tmax_edit)
-        field(grid, 13, "پوش: تعداد دوره‌ها", self.env_n_edit)
-        field(grid, 14, "پوش: ارتعاش آزاد پس از جدول (s)", self.env_tail_edit)
+        field(grid, 10, "پوش: ζ (٪)", self.env_zeta_edit,
+              "میرایی‌های پوش (٪)، با ویرگول جدا شوند؛ مثلاً ۲، ۵، ۱۰")
+        field(grid, 11, "پوش: T کمینه (s)", self.env_tmin_edit, "کمترین دورهٔ تناوب در پوش")
+        field(grid, 12, "پوش: T بیشینه (s)", self.env_tmax_edit, "بیشترین دورهٔ تناوب در پوش")
+        field(grid, 13, "پوش: تعداد T", self.env_n_edit, "تعداد دوره‌های تناوب بین کمینه و بیشینه")
+        field(grid, 14, "پوش: ارتعاش آزاد (s)", self.env_tail_edit,
+              "مدت ارتعاش آزاد پس از پایان جدول (s)؛ صفر یعنی بدون ادامه")
         lay.addLayout(grid)
 
         self.manual_check = QCheckBox("جدول دستی (t, p در هر خط)", frame)
@@ -215,7 +217,11 @@ class DuhamelPage(QWidget):
             line = raw.split("#", 1)[0].strip()
             if not line:
                 continue
-            parts = [part for part in line.replace(";", ",").split(",") if part.strip()]
+            parts = [
+                part
+                for part in line.replace("؛", ",").replace("،", ",").replace(";", ",").split(",")
+                if part.strip()
+            ]
             if len(parts) != 2:
                 raise ValueError(f"سطر {line_no}: هر خط باید «زمان، نیرو» باشد.")
             times.append(parse_number(parts[0]))
