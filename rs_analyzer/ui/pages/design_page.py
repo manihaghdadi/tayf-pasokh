@@ -151,8 +151,9 @@ class DesignPage(QWidget):
         body.addStretch(1)
         body.addWidget(
             hint(
-                "طیف مطابق بندهای ۲-۳ تا ۲-۵ ویرایش پنجم: SDS = ۲/۳·Fs·Ss·Ie، "
-                "SD1 = ۲/۳·F1·S1·Ie، شاخهٔ نزولی SD1/T و شاخهٔ بلندمدت "
+                "طیف مطابق بندهای ۲-۳ تا ۲-۵ ویرایش پنجم: SDS = ۲/۳·Fs·Ss، "
+                "SD1 = ۲/۳·F1·S1 (بدون Ie؛ Ie فقط در C = Sa × Ie / Ru و گروه طراحی لرزه‌ای)، "
+                "شاخهٔ نزولی SD1/T و شاخهٔ بلندمدت "
                 "SD1·TL/T² با TL = ۶ ثانیه.",
                 controls,
             )
